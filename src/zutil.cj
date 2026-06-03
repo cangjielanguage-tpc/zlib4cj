@@ -7,7 +7,7 @@
  *
  * Defines common constants/type/function for decompression/compression
  */
-package cangjie_tpc::zlib4cj
+package zlib4cj
 
 import std.collection.*
 
