@@ -336,8 +336,8 @@ public class Deflate <: Stream {
     private var sym_next: Int64 = lit_bufsize
     private var sym_end: Int64 = (lit_bufsize - 1) * 3 + lit_bufsize
 
-    private var opt_len: UInt32 = 0
-    private var static_len: UInt32 = 0
+    private var opt_len: Int64 = 0
+    private var static_len: Int64 = 0
     private var insert: UInt32 = 0
 
     private var bits_buf: UInt16 = 0
@@ -1630,8 +1630,8 @@ public class Deflate <: Stream {
             buildTree(l_desc)
             buildTree(d_desc)
             max_bindex = buildBLTree()
-            opt_lenb = (opt_len + 3 + 7) >> 3
-            static_lenb = (static_len + 3 + 7) >> 3
+            opt_lenb = UInt32((opt_len + 3 + 7) >> 3)
+            static_lenb = UInt32((static_len + 3 + 7) >> 3)
             if (static_lenb <= opt_lenb) {
                 opt_lenb = static_lenb
             }
@@ -1746,9 +1746,9 @@ public class Deflate <: Stream {
                 xbits = UInt32(extra[n - base])
             }
             freq = tree[n][freq_code]
-            opt_len += UInt32(freq) * (UInt32(bits) + xbits)
+            opt_len += Int64(freq) * (Int64(bits) + Int64(xbits))
             if (stree.size > 0) {
-                static_len += UInt32(freq) * (UInt32(stree[n][dad_len]) + UInt32(xbits))
+                static_len += Int64(freq) * (Int64(stree[n][dad_len]) + Int64(xbits))
             }
         }
         if (overflow == 0) {
@@ -1776,9 +1776,9 @@ public class Deflate <: Stream {
                 }
                 if (tree[m][dad_len] != UInt16(bits)) {
                     if (UInt32(bits) >= UInt32(tree[m][dad_len])) {
-                        opt_len += (UInt32(bits) - UInt32(tree[m][dad_len])) * UInt32(tree[m][freq_code])
+                        opt_len += (Int64(bits) - Int64(tree[m][dad_len])) * Int64(tree[m][freq_code])
                     } else {
-                        opt_len += (UInt32(tree[m][dad_len]) - UInt32(bits)) * UInt32(tree[m][freq_code])
+                        opt_len += (Int64(tree[m][dad_len]) - Int64(bits)) * Int64(tree[m][freq_code])
                     }
                     tree[m][dad_len] = UInt16(bits)
                 }
@@ -1841,7 +1841,7 @@ public class Deflate <: Stream {
             depth[node] = 0
             opt_len--
             if (stree.size > 0) {
-                static_len -= UInt32(stree[node][dad_len])
+                static_len -= Int64(stree[node][dad_len])
             }
         }
         desc.max_code = UInt32(max_code)
@@ -1933,7 +1933,7 @@ public class Deflate <: Stream {
             }
             max_bindex--
         }
-        opt_len += 3 * (max_bindex + 1) + 5 + 5 + 4
+        opt_len += Int64(3 * (max_bindex + 1) + 5 + 5 + 4)
         return max_bindex
     }
 
