@@ -7,7 +7,7 @@
  *
  * Define Stream class
  */
-package cangjie_tpc::zlib4cj
+package zlib4cj
 
 /**
  * Streaming Compression/Decompression Base Class.

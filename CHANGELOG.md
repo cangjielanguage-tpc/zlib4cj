@@ -1,3 +1,6 @@
+## v1.3.0
+- 更新包名，从 cangjie_tpc::zlib4cj 到 zlib4cj
+
 ## v1.2.4
 - 升级仓颉版本1.2.0
 

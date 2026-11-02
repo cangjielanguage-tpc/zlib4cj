@@ -8,7 +8,7 @@
  * This is a class library that implements the function of decompressing data.
  * Provides stream decompression interfaces such as inflateInit, inflate, inflateEnd, getGzipHeader, and setDictionary.
  */
-package cangjie_tpc::zlib4cj
+package zlib4cj
 
 /* Some constants */
 let ENOUGH_LENS: UInt32 = 852

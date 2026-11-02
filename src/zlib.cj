@@ -7,7 +7,7 @@
  *
  * Zlib class, which provides the compress and uncompress interfaces for decompressing and compressing the entire data.
  */
-package cangjie_tpc::zlib4cj
+package zlib4cj
 
 import std.collection.*
 import std.io.*

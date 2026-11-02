@@ -7,7 +7,7 @@
  *
  * Define commonly used streaming types for compression
  */
-package cangjie_tpc::zlib4cj
+package zlib4cj
 
 import std.io.*
 
