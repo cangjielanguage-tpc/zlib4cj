@@ -9,7 +9,7 @@
  * Provides streaming compression interfaces such as deflateInit, deflate, deflateEnd, deflateBound, setGzipHeader, and setDictionary.
  */
 
-package cangjie_tpc::zlib4cj
+package zlib4cj
 
 /* Some constants */
 let LENGTH_CODES: UInt32 = 29
