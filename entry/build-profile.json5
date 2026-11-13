@@ -1,13 +1,20 @@
 {
   "apiType": "stageMode",
   "buildOption": {
-    "cangjieOptions": {
-      "path": "./src/main/cangjie/cjpm.toml",
-      "abiFilters": ["arm64-v8a","x86_64"]
-    },
     "nativeLib": {
       "filter": {
-        "enableOverride": true
+        "enableOverride": true,
+        "pickFirsts": [
+          "**/libzlib4cj.so",
+          "**/libzlib4cj.zlib4cjArkts.so",
+          "**/lib*_diff.z.so",
+          "**/libcj_*",
+          "**/libcangjie-std-*.so",
+          "**/libutf16string.z.so",
+          "**/libboundscheck.so",
+          "**/libpcre2-8.so.0"
+        ]
+
       }
     }
   },

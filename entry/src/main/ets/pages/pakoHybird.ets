@@ -38,7 +38,7 @@ struct pakoHybird {
     const testFiles: DataSize[] = [
       { size: '1MB', name: '1MB.txt' },
       { size: '10MB', name: '10MB.txt' },
-    // { size: '100MB', name: '100MB.txt' }
+      { size: '100MB', name: '100MB.txt' }
     ]
 
     try {

@@ -6,7 +6,6 @@
     "pages/pakoHybird",
     "pages/part/pakoTest",
     "pages/part/pako4cjTest",
-    "pages/zlib4cj_page",
     "pages/part/fflateTest",
     "pages/part/fflateStringTest",
     "pages/part/zlib4cjTest",

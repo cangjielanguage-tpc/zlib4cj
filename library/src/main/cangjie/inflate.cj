@@ -180,7 +180,6 @@ public class Inflate <: Stream {
     private var check: UInt32 = 0
 
     /* Check the verification value */
-    // private var ischeck: Bool = false
     private var total: Int64 = 0
     private var head: ?GZIPHeader = None
     private var wbits: Int32 = 0
@@ -207,13 +206,14 @@ public class Inflate <: Stream {
     private var work: Array<UInt16> = NULL_ARR_UINT16
     private var back: Int32 = -1
     private var was: UInt32 = 0
-    private var hbuf: Array<UInt8> = Array<UInt8>(4, item: 0)
+    private var hbuf: Array<UInt8> = Array<UInt8>(4, repeat: 0)
     private var finished = false
     var initout: Int64 = 0
     public init (wrap: Int64) {
         this(15, wrap)
     }
 
+    @Frozen
     public init (wbits: Int64, wrap: Int64) {
         var nowrap = false
         var w = wbits
@@ -232,23 +232,27 @@ public class Inflate <: Stream {
             this.inflateInit2(Int32(w))
         }
     }
-
+    @Frozen
     public init() {
     }
 
+    @Frozen
     public func end(): Unit {
         finished = true;
         this
     }
 
+    @Frozen
     public func inflateInit(): Int32 {
         return inflateInit2(Int32(DEF_WINDOW_BITS))
     }
 
+    @Frozen
     public func inflateInit2(wbits: Int32): Int32 {
         return inflateReset2(wbits)
     }
 
+    @Frozen
     func inflateReset2(wbits: Int32): Int32 {
         var windowBits = wbits
         var wraps = 0
@@ -271,11 +275,11 @@ public class Inflate <: Stream {
         this.wrap = wraps
         inflateReset()
         try {
-            window = Array<UInt8>(Int64(wsize), item: 0)
+            window = Array<UInt8>(Int64(wsize), repeat: 0)
             lendyn = Array<Code>(Int64(ENOUGH_LENS), {_ => Code(0,0,0)})
             distdyn = Array<Code>(Int64(ENOUGH_DISTS), {_ => Code(0,0,0)})
-            codelens = Array<UInt16>(320, item: 0)
-            work = Array<UInt16>(288, item: 0)
+            codelens = Array<UInt16>(320, repeat: 0)
+            work = Array<UInt16>(288, repeat: 0)
         } catch (e: Exception) {
             message = erroMsg(Z_MEM_ERROR)
             return Z_MEM_ERROR
@@ -283,12 +287,14 @@ public class Inflate <: Stream {
         return Z_OK
     }
 
+    @Frozen
     func CRC2(check: UInt32, word: UInt32): UInt32 {
         this.hbuf[0] = UInt8(word & 0xFF)
         this.hbuf[1] = UInt8(((word) >> 8) & 0xFF)
         return crc32(check, this.hbuf, 0, 2)
     }
 
+    @Frozen
     func CRC4(check: UInt32, word: UInt32): UInt32 {
         this.hbuf[0] = UInt8(word & 0xFF)
         this.hbuf[1] = UInt8(((word) >> 8) & 0xFF)
@@ -305,6 +311,7 @@ public class Inflate <: Stream {
      *
      * @since 0.24.2
      */
+    @Frozen
     public func inflate(flush: Int32): Int32 {
         message = ""
         if (mode == TYPE) {
@@ -338,7 +345,7 @@ public class Inflate <: Stream {
                         wbits = 15
                     }
                     check = DEFAULT_CRC32
-                    buf = Array<UInt8>([UInt8(hold & 0xFF), UInt8((hold >> 8) & 0xFF)])
+                    buf = [UInt8(hold & 0xFF), UInt8((hold >> 8) & 0xFF)]
                     check = CRC2(this.check, hold)
                     initBits()
                     mode = FLAGS
@@ -400,7 +407,7 @@ public class Inflate <: Stream {
                     v.text = Int32((hold >> 8) & 1)
                 }
                 if ((flags & 0x0200) != 0 && (this.wrap & 4) != 0) {
-                    buf = Array<UInt8>([UInt8(hold & 0xFF), UInt8((hold >> 8) & 0xFF)])
+                    buf = [UInt8(hold & 0xFF), UInt8((hold >> 8) & 0xFF)]
                     check = CRC2(this.check, hold)
                 }
                 initBits()
@@ -414,7 +421,7 @@ public class Inflate <: Stream {
                     v.time = Int64(hold)
                 }
                 if ((this.wrap & 4) != 0 && (flags & 0x0200) != 0) {
-                    buf = Array<UInt8>([UInt8(hold & 0xFF), UInt8((hold >> 8) & 0xFF), UInt8((hold >> 16) & 0xFF), UInt8((hold >> 24) & 0xFF)])
+                    buf = [UInt8(hold & 0xFF), UInt8((hold >> 8) & 0xFF), UInt8((hold >> 16) & 0xFF), UInt8((hold >> 24) & 0xFF)]
                     check = CRC4(this.check, hold)
                 }
                 initBits()
@@ -429,7 +436,7 @@ public class Inflate <: Stream {
                     v.os = Int32(hold >> 8)
                 }
                 if ((this.wrap & 4) != 0 && (flags & 0x0200) != 0) {
-                    buf = Array<UInt8>([UInt8(hold & 0xFF), UInt8((hold >> 8) & 0xFF)])
+                    buf = [UInt8(hold & 0xFF), UInt8((hold >> 8) & 0xFF)]
                     check = CRC2(this.check, hold)
                 }
                 initBits()
@@ -445,7 +452,7 @@ public class Inflate <: Stream {
                         v.extra_len = hold
                     }
                     if ((this.wrap & 4) != 0 && (flags & 0x0200) != 0) {
-                        buf = Array<UInt8>([UInt8(hold & 0xFF), UInt8((hold >> 8) & 0xFF)])
+                        buf = [UInt8(hold & 0xFF), UInt8((hold >> 8) & 0xFF)]
                         check = CRC2(this.check, hold)
                     }
                     initBits()
@@ -482,7 +489,6 @@ public class Inflate <: Stream {
                         length -= UInt32(copy)
                     }
                     if (length != 0) {
-                        // if (state->length) goto inf_leave; TODO
                         break
                     }
                 }
@@ -1142,6 +1148,7 @@ public class Inflate <: Stream {
      *
      * @since 0.24.2
      */
+    @Frozen
     public func inflateEnd(): Int32 {
         this.window = NULL_ARR_UINT8
         this.head = None
@@ -1165,6 +1172,7 @@ public class Inflate <: Stream {
      *
      * @since 0.24.2
      */
+    @Frozen
     public func setDictionary(dict: Array<UInt8>): Int32 {
         if (mode < HEAD || mode > SYNC) {
             message = erroMsg(Z_STREAM_ERROR)
@@ -1196,6 +1204,7 @@ public class Inflate <: Stream {
      *
      * @since 0.24.2
      */
+    @Frozen
     public func getGzipHeader(): ?GZIPHeader {
         if (mode < HEAD || mode > SYNC) {
             return None
@@ -1216,6 +1225,7 @@ public class Inflate <: Stream {
      * @since 0.24.2
      */
     @OverflowWrapping
+    @Frozen
     public func inflateSync(): Int32 {
         /* Checking Parameters */
         if (mode < HEAD || mode > SYNC) {
@@ -1227,7 +1237,7 @@ public class Inflate <: Stream {
         }
 
         var len: Int64
-        var buf: Array<UInt8> = Array<UInt8>(4, item: 0)
+        var buf: Array<UInt8> = Array<UInt8>(4, repeat: 0)
 
         /* if first time, start search in bit buffer */
         if (mode != SYNC) {
@@ -1264,12 +1274,14 @@ public class Inflate <: Stream {
         mode = TYPE
         return Z_OK
     }
-
+    
+    @Frozen
     private func initBits(): Unit {
         hold = 0
         bits = 0
     }
-
+    
+    @Frozen
     private func pullByte(): Bool {
         if (avail_in == 0) {
             return true
@@ -1280,7 +1292,8 @@ public class Inflate <: Stream {
         bits += 8
         return false
     }
-
+    
+    @Frozen
     private func needBits(n: UInt32): Bool {
         while (bits < n) {
             if (pullByte()) {
@@ -1290,20 +1303,24 @@ public class Inflate <: Stream {
         return false
     }
 
+    @Frozen
     private func getBits(n: UInt32): UInt32 {
         return hold & ((1 << n) - 1)
     }
 
+    @Frozen
     private func dropBits(n: UInt32): Unit {
         hold >>= n
         bits -= n
     }
 
+    @Frozen
     private func byteBits(): Unit {
         hold >>= bits & 7
         bits -= bits & 7
     }
 
+    @Frozen
     private func inflateTable(tabletype: UInt32, midcodelen: UInt32, symnums: UInt32, lens: Array<UInt16>, codetable: Array<Code>): Bool {
         var here: Code = Code(0,0,0)
         var left: Int32
@@ -1315,7 +1332,7 @@ public class Inflate <: Stream {
             lstart = Int64(nlen)
         }
         /* Counts the number of occurrences of each code length, which is stored in the count array. */
-        var count: Array<UInt16> = Array<UInt16>(MAXBITS + 1, item: 0)
+        var count: Array<UInt16> = Array<UInt16>(MAXBITS + 1, repeat: 0)
         for (i in lstart..lstart + Int64(symnums)) {
             count[Int64(lens[i])]++
         }
@@ -1361,7 +1378,7 @@ public class Inflate <: Stream {
             return true
         }
         /* Calculates the minimum code value corresponding to each code length and saves the value in the offs array. */
-        var offs = Array<UInt16>(MAXBITS + 1, item: 0)
+        var offs = Array<UInt16>(MAXBITS + 1, repeat: 0)
         for (i in 1..MAXBITS) {
             offs[i + 1] = offs[i] + count[i]
         }
@@ -1540,6 +1557,7 @@ public class Inflate <: Stream {
         return false
     }
 
+    @Frozen
     private func inflateFast(): Unit {
         var here: Code = Code(0, 0, 0)
         var lmask: UInt32 = (1 << lenbits) - 1
@@ -1758,11 +1776,12 @@ public class Inflate <: Stream {
         this.hold &= (1 << this.bits) - 1
     }    
 
+    @Frozen
     @OverflowWrapping
     private func updateWindow(buf: Array<UInt8>, start: Int64, length: Int64): Unit {
         /* 1. If the amount of data to be updated is greater than wsize, copy the data at the end of wsize to the cyclic array window. */
         if (this.window.size == 0) {
-            this.window = Array<Byte>(1 << this.wbits, item: 0)
+            this.window = Array<Byte>(1 << this.wbits, repeat: 0)
         }
         if (this.wsize == 0) {
             this.wsize = 1 << this.wbits
@@ -1778,7 +1797,6 @@ public class Inflate <: Stream {
             whave = wsize
         } else {/* 2. The amount of data to be updated is less than wsize. */
             /* 2.1 Copy data to the [wnext, wsize) range. */
-            // var pos: Int64 = start
             var dist: UInt32 = wsize - wnext
             if (Int64(dist) > length) {
                 dist = UInt32(length)
@@ -1810,6 +1828,7 @@ public class Inflate <: Stream {
         }
     }
 
+    @Frozen
     private func syncSearch(have: UInt32, buf: Array<UInt8>, length: Int64): Int64 {
         var got: UInt32
         got = have
@@ -1829,6 +1848,7 @@ public class Inflate <: Stream {
         return next
     }
 
+    @Frozen
     private func inflateReset(): Int32 {
         if (mode < HEAD || mode > SYNC) {
             return Z_STREAM_ERROR

@@ -1,4 +1,4 @@
-import { requireCJLib } from "libark_interop_loader.so";
+import { requireCJLib } from 'libark_interop_loader.so'
 import { CustomLib } from "./zlib4cj_ark";
 import { CompressStream, DecompressStream, FastCompress, FastDecompress } from "./ZlibStreamArk";
 

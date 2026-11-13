@@ -57,6 +57,7 @@ public open class Stream {
      *
      * @since 0.28.4
      */
+    @Frozen
     public init() {}
 
     /**
@@ -66,6 +67,7 @@ public open class Stream {
      * @return The return type of Bool
      * @since 0.28.4
      */
+    @Frozen
     public func isInbufEmpty(): Bool {
         return avail_in == 0
     }
@@ -76,6 +78,7 @@ public open class Stream {
      * @return The return type of Bool
      * @since 0.28.4
      */
+    @Frozen
     public func isHaveOutData(): Bool {
         return pos_out > 0
     }
@@ -88,6 +91,7 @@ public open class Stream {
      * @return Int64 Returns the actual remaining space of the input buffer
      * @since 0.28.4
      */
+    @Frozen
     public func setInBuf(buf: Array<UInt8>): Int64 {
         return setInBuf(buf, 0, buf.size)
     }
@@ -102,6 +106,7 @@ public open class Stream {
      * @return Int64 Returns the actual remaining space of the input buffer
      * @since 0.28.4
      */
+    @Frozen
     public func setInBuf(buf: Array<UInt8>, start: Int64, len: Int64): Int64 {
         var length: Int64 = len
         if (length < 0 || start > buf.size) {
@@ -124,6 +129,7 @@ public open class Stream {
      * @return Int64 Returns the actual remaining space of the output buffer
      * @since 0.28.4
      */
+    @Frozen
     public func setOutBuf(buf: Array<UInt8>): Int64 {
         return setOutBuf(buf, 0, buf.size)
     }
@@ -138,6 +144,7 @@ public open class Stream {
      * @return Int64 Returns the actual remaining space of the output buffer
      * @since 0.28.4
      */
+    @Frozen
     public func setOutBuf(buf: Array<UInt8>, start: Int64, len: Int64): Int64 {
         var length: Int64 = len
         if (length < 0 || start > buf.size) {
@@ -158,6 +165,7 @@ public open class Stream {
      * @return Unit The return type of Unit
      * @since 0.28.4
      */
+    @Frozen
     public func resetOutBuf(): Unit {
         pos_out = 0
         avail_out = next_out.size
@@ -169,6 +177,7 @@ public open class Stream {
      * @return Int64 Returns the length of data in the output buffer
      * @since 0.28.4
      */
+    @Frozen
     public func getOutDataLength(): Int64 {
         return pos_out
     }
@@ -179,6 +188,7 @@ public open class Stream {
      * @return Int64 Returns the total number of output data bytes
      * @since 0.28.4
      */
+    @Frozen
     public func getTotalOut(): Int64 {
         return total_out
     }
@@ -189,6 +199,7 @@ public open class Stream {
      * @return Int64 Returns the total number of bytes of input data
      * @since 0.28.4
      */
+    @Frozen
     public func getTotalIn(): Int64 {
         return total_in
     }

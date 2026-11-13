@@ -52,25 +52,21 @@ let BLOCK_DONE: UInt32     = 202
 let FINISH_STARTED: UInt32 = 203
 let FINISH_DONE: UInt32    = 204
 
-// class CTData {
-//     CTData(var freq_code: UInt16, var dad_len: UInt16) {}
-// }
 let freq_code = 0
 let dad_len = 1
 
 type CTData = Array<UInt16>
 
 class StaticTreeDesc {
+    @Frozen
     StaticTreeDesc(var static_tree: Array<CTData>, var extra_bits: Array<UInt8>, var extra_base: UInt32, var max_element: UInt32, var max_length: UInt32) {}
 }
 
 class TreeDescription {
+    @Frozen
     TreeDescription(var dyn_tree: Array<CTData>, var max_code: UInt32, var static_desc: StaticTreeDesc) {}
 }
 
-// struct Config {
-//     Config(var good_length: UInt32, var max_lazy: UInt32, var nice_length: UInt32, var max_chain: UInt32, var deflate_func: (Deflate, Int32) -> UInt32 ) {}
-// }
 let good_length = 0
 let max_lazy = 1
 let nice_length = 2
@@ -223,9 +219,6 @@ public class Deflate <: Stream {
     /* Compressed data outer wrapper type: ZLIB format, GZIP format, or DEFLATE */
     private var wrap: Int64 = ZLIB
 
-    /* Flags whether the format trailer (ZLIB or GZIP) has been written to pending_buf */
-    // private var writedtail: Bool = false
-
     /* Header information in GZIP format */
     private var gzhead: GZIPHeader = GZIPHeader()
     private var gzindex: Int64 = 0
@@ -358,54 +351,20 @@ public class Deflate <: Stream {
 
     var finished: Bool = false
 
-    // public init(level: Int64) {
-    //     this(level, 15)
-    // }
-    // public init(level: Int64, wbits: Int64) {
-    //     this(level, wbits, false)
-    // }
-    // public init(level: Int64, nowrap: Bool) {
-    //     this(level, 15, nowrap)
-    // }
-
-    // public init(level: Int64, wbits: Int64, nowrap: Bool) {
-    //     this.finished = false
-    //     if(wbits < 9 || wbits > 15){
-    //         throw Exception(erroMsg(Z_STREAM_ERROR))
-    //     }
-    //     if (nowrap) {
-    //         this.deflateInit2(level, -wbits, DEF_MEM_LEVEL, Z_DEFAULT_STRATEGY)
-    //     } else {
-    //         this.deflateInit2(level, wbits, DEF_MEM_LEVEL, Z_DEFAULT_STRATEGY)
-    //     }
-    // }
-
-    // public init(level: Int64, wbits: Int64, memlevel: UInt32) {
-    //     this(level, wbits, memlevel, Z_DEFAULT_STRATEGY)
-    // }
-
-    // public init(level: Int64, wbits: Int64, memlevel: UInt32, strategy: UInt32) {
-    //     this.finished = false
-    //     if(wbits < 9 || wbits > 15){
-    //         throw Exception(erroMsg(Z_STREAM_ERROR))
-    //     }
-
-    //     this.deflateInit2(level, wbits, memlevel, strategy)
-    // }
-
+    @Frozen
     public init() {}
 
-    // public func deflateInit(wrap!: Int64 = ZLIB, level!: UInt32 = LEVEL_DEFAULT_COMPRESSION, wbits!: UInt32 = DEF_WINDOW_BITS,
-    //                         mlevel!: UInt32 = DEF_MEM_LEVEL, strategy!: UInt32 = Z_DEFAULT_STRATEGY): UInt32 {
-
+    @Frozen
     public func deflateInit(level: Int64): Int32 {
         return this.deflateInit2(level, 15, DEF_MEM_LEVEL, Z_DEFAULT_STRATEGY)
     }
 
+    @Frozen
     public func deflateInit(level: Int64, wbits: Int64): Int32 {
         return this.deflateInit2(level, wbits, DEF_MEM_LEVEL, Z_DEFAULT_STRATEGY)
     }
 
+    @Frozen
     public func deflateInit2(lev: Int64, wbits: Int64, memLevel: UInt32, strategy: UInt32): Int32 {
         var level = lev
         var wrap = 1
@@ -443,19 +402,19 @@ public class Deflate <: Stream {
         this.hash_shift = ((hash_bits + MIN_MATCH - 1) / MIN_MATCH)
         this.window_size = w_size * 2
         try {
-            this.window = Array<UInt8>(Int64(window_size), item:0)
-            this.prev = Array<UInt16>(Int64(w_size), item:0)
-            this.head = Array<UInt16>(Int64(hash_size), item:0)
+            this.window = Array<UInt8>(Int64(window_size), repeat: 0)
+            this.prev = Array<UInt16>(Int64(w_size), repeat: 0)
+            this.head = Array<UInt16>(Int64(hash_size), repeat: 0)
             this.high_water = 0
             this.lit_bufsize = 1 << (memLevel + 6)
-            this.pending_buf = Array<UInt8>(this.lit_bufsize * 4, item:0)
+            this.pending_buf = Array<UInt8>(this.lit_bufsize * 4, repeat: 0)
             this.pending_buf_size = this.lit_bufsize * 4
-            this.bl_count = Array<UInt16>(Int64(MAX_BITS + 1), item: 0)
+            this.bl_count = Array<UInt16>(Int64(MAX_BITS + 1), repeat: 0)
             this.bl_tree = Array<CTData>(Int64(2 * BL_CODES + 1), {_ => [0,0]})
             this.dyn_dtree = Array<CTData>(Int64(2 * D_CODES + 1), {_ => [0,0]})
             this.dyn_ltree = Array<CTData>(Int64(HEAP_SIZE), {_ => [0,0]})
-            this.heap = Array<UInt32>(Int64(HEAP_SIZE), item: 0)
-            this.depth = Array<UInt8>(Int64(HEAP_SIZE), item: 0)
+            this.heap = Array<UInt32>(Int64(HEAP_SIZE), repeat: 0)
+            this.depth = Array<UInt8>(Int64(HEAP_SIZE), repeat: 0)
         } catch (e: Exception) {
             this.status = FINISH_STATE
             this.message = erroMsg(Z_MEM_ERROR)
@@ -474,6 +433,7 @@ public class Deflate <: Stream {
         return deflateReset()
     }
 
+    @Frozen
     func deflateReset(): Int32 {
         var ret = deflateResetKeep()
         if (ret == Z_OK) {
@@ -483,6 +443,7 @@ public class Deflate <: Stream {
     }
 
 
+    @Frozen
     func deflateResetKeep(): Int32 {
         this.total_in = 0
         this.total_out = 0
@@ -507,6 +468,7 @@ public class Deflate <: Stream {
     }
 
 
+    @Frozen
     func hcrcUpdate(beg: Int64) {
         if (gzhead.hcrc != 0 && pending > beg) {
             adler = crc32(adler, pending_buf, beg, pending_start + pending - beg)
@@ -521,6 +483,7 @@ public class Deflate <: Stream {
      *
      * @since 0.24.2
      */
+    @Frozen
     public func deflate(flush: Int32): Int32 {
         if (deflateStateCheck() == 1 || flush > Z_BLOCK || flush < Z_NO_FLUSH) {
             return Z_STREAM_ERROR
@@ -838,7 +801,6 @@ public class Deflate <: Stream {
                 putShortMSB(UInt16(adler >> 16))
                 putShortMSB(UInt16(adler & 0xFFFF))
         }
-        // writedtail = true
         flushPending()
         /* to do: wrap */
         if (this.wrap > 0) {
@@ -859,6 +821,7 @@ public class Deflate <: Stream {
      *
      * @since 0.24.2
      */
+    @Frozen
     public func deflateEnd(): Int32 { // TODO
         if (deflateStateCheck() != 0) {
             message = erroMsg(Z_STREAM_ERROR)
@@ -894,6 +857,7 @@ public class Deflate <: Stream {
      *
      * @since 0.24.2
      */
+    @Frozen
     public func deflateBound(sourceLen: Int64): Int64 {
         var fixedlen = sourceLen + (sourceLen >> 3) + (sourceLen >> 8) + (sourceLen >> 9) + 4
         var storelen = sourceLen + (sourceLen >> 5) + (sourceLen >> 7) + (sourceLen >> 11) + 7
@@ -946,6 +910,7 @@ public class Deflate <: Stream {
      *
      * @since 0.24.2
      */
+    @Frozen
     public func setDictionary(dict: Array<UInt8>): Int32 {
         if (status < INIT_STATE || status > FINISH_STATE || dict.size == 0) {
             return Z_STREAM_ERROR
@@ -1024,6 +989,7 @@ public class Deflate <: Stream {
      *
      * @since 0.24.2
      */
+    @Frozen
     public func deflateSetHeader(gzhead: GZIPHeader): Int32 {
         if (deflateStateCheck() != 0 || this.wrap != 2) {
             return Z_STREAM_ERROR
@@ -1032,21 +998,25 @@ public class Deflate <: Stream {
         return Z_OK
     }
 
+    @Frozen
     private func putByte(data: UInt8): Unit {
         pending_buf[Int64(pending_start + pending)] = data
         pending++
     }
 
+    @Frozen
     private func putShortMSB(data: UInt16): Unit {
         putByte(UInt8(data >> 8))
         putByte(UInt8(data & 0xFF))
     }
 
+    @Frozen
     private func putShort(data: UInt16): Unit {
         putByte(UInt8(data & 0xFF))
         putByte(UInt8(data >> 8))
     }
 
+    @Frozen
     private func sendBits(value: UInt32, length: UInt32): Unit {
         if (length > BUF_SIZE - bits_valid) {
             bits_buf |= UInt16((value << bits_valid) & 0xFFFF)
@@ -1059,6 +1029,7 @@ public class Deflate <: Stream {
         }
     }
 
+    @Frozen
     private func flushPending(): Unit {
         bitsFlush()
         var len: Int64 = pending
@@ -1081,6 +1052,7 @@ public class Deflate <: Stream {
         }
     }
 
+    @Frozen
     private func tallyDistance(distance: UInt32, length: UInt32): Bool {
         var dist: UInt32 = distance
         pending_buf[sym_next] = UInt8(dist & 0xFF)
@@ -1099,6 +1071,7 @@ public class Deflate <: Stream {
         return sym_next == sym_end + lit_bufsize
     }
 
+    @Frozen
     private func tallyLiteral(c: UInt8): Bool {
         sym_buf[sym_next] = 0
         sym_next++
@@ -1111,10 +1084,12 @@ public class Deflate <: Stream {
     }
 
     // configuration_table
+    @Frozen
     private static func deflateStored(_: Deflate, _: Int32): UInt32 {
         return FINISH_DONE
     }
 
+    @Frozen
     private func deflateHuffman(flush: Int32): UInt32 {
         var bflush: Bool
         while (true) {
@@ -1162,6 +1137,7 @@ public class Deflate <: Stream {
         return NEED_MORE
     }
 
+    @Frozen
     private func deflateRLE(flush: Int32): UInt32 {
         var bflush: Bool
         var prev: UInt8
@@ -1235,11 +1211,13 @@ public class Deflate <: Stream {
         return NEED_MORE
     }
 
-    private func deflateQuick(flush: Int32): UInt32 {
+    @Frozen
+    private func deflateQuick(_: Int32): UInt32 {
         return FINISH_DONE
     }
 
     // configuration_table
+    @Frozen
     private static func deflateFast(that: Deflate, flush: Int32): UInt32 {
         var hash_head: UInt32 = 0
         var bflush: Bool
@@ -1314,11 +1292,13 @@ public class Deflate <: Stream {
         return NEED_MORE
     }
 
-    private func deflateMedium(flush: UInt32): UInt32 {
+    @Frozen
+    private func deflateMedium(_: UInt32): UInt32 {
         return FINISH_DONE
     }
 
     // configuration_table
+    @Frozen
     private static func deflateSlow(that: Deflate, flush: Int32): UInt32 {
         var hash_head: UInt32 = 0
         var bflush: Bool = false
@@ -1418,6 +1398,7 @@ public class Deflate <: Stream {
         return NEED_MORE
     }
 
+    @Frozen
     private func fillWindow(): Unit {
         var n: UInt32
         var more: UInt32
@@ -1469,10 +1450,12 @@ public class Deflate <: Stream {
         } while (lookahead < MIN_LOOKAHEAD && avail_in != 0)
     }
 
+    @Frozen
     private func updateHash(hash: UInt16, c: UInt8): Unit {
         ins_h = ((hash << hash_shift) ^ UInt16(c)) & UInt16(hash_mask)
     }
 
+    @Frozen
     private func insertString(pos: UInt32): UInt32 {
         updateHash(ins_h, window[Int64(pos) + 2])
         let prev_pos: UInt32 = UInt32(head[Int64(ins_h)])
@@ -1481,6 +1464,7 @@ public class Deflate <: Stream {
         return prev_pos
     }
 
+    @Frozen
     private func readBuf(buf: Array<UInt8>, start: UInt32, size: UInt32): UInt32 {
         var len: Int64 = avail_in
         if (len > Int64(size)) {
@@ -1503,6 +1487,7 @@ public class Deflate <: Stream {
         return UInt32(len)
     }
 
+    @Frozen
     private func longestMatch(curmatch: UInt32): UInt32 {
         var len: UInt32
         var cur_match: UInt32 = curmatch
@@ -1559,6 +1544,7 @@ public class Deflate <: Stream {
         return best_len
     }
 
+    @Frozen
     private func treeInit(): Unit {
         initStaticTree()
         l_desc.dyn_tree = dyn_ltree
@@ -1573,8 +1559,10 @@ public class Deflate <: Stream {
     }
 
     /* to do */
+    @Frozen
     private func initStaticTree() {}
 
+    @Frozen
     private func initBlock(): Unit {
         for (i in 0..Int64(L_CODES)) {
             dyn_ltree[i][freq_code] = 0
@@ -1591,6 +1579,7 @@ public class Deflate <: Stream {
         sym_next = lit_bufsize
     }
 
+    @Frozen
     private func bitsReverse(code: UInt32, len: Int32): UInt32 {
         var result: UInt32 = 0
         var val: UInt32 = code
@@ -1604,6 +1593,7 @@ public class Deflate <: Stream {
         return result >> 1
     }
 
+    @Frozen
     private func bitsFlush(): Unit {
         if (bits_valid == 16) {
             putShort(bits_buf)
@@ -1616,6 +1606,7 @@ public class Deflate <: Stream {
         }
     }
 
+    @Frozen
     private func bitsFlushAlign(): Unit {
         if (bits_valid > 8) {
             putShort(bits_buf)
@@ -1626,6 +1617,7 @@ public class Deflate <: Stream {
         bits_valid = 0
     }
 
+    @Frozen
     private func flushBlock(start: Int64, stored_lenb: Int64, last: Bool): Unit {
         var opt_lenb: UInt32 = 0
         var static_lenb: UInt32 = 0
@@ -1664,12 +1656,14 @@ public class Deflate <: Stream {
         }
     }
 
+    @Frozen
     private func flushEmptyStaticBlock(): Unit {
         sendBits(STATIC_TREES << 1, 3)
         sendBits(UInt32(static_ltree[END_BLOCK][freq_code]), UInt32(static_ltree[END_BLOCK][dad_len]))
         bitsFlush()
     }
 
+    @Frozen
     private func detectDataType(): Int32 {
         var black_mask: UInt32 = 0xF3FFC07F
         for (i in 0..=31) {
@@ -1688,6 +1682,7 @@ public class Deflate <: Stream {
         return Z_BINARY
     }
 
+    @Frozen
     private func downHeap(tree: Array<CTData>, pos: Int64): Unit {
         var k: Int64 = pos
         var v: Int64 = Int64(heap[k])
@@ -1714,6 +1709,7 @@ public class Deflate <: Stream {
         heap[k] = UInt32(v)
     }
 
+    @Frozen
     private func genBitLength(desc: TreeDescription): Unit {
         var tree: Array<CTData> = desc.dyn_tree
         var max_code: Int64 = Int64(desc.max_code)
@@ -1792,6 +1788,7 @@ public class Deflate <: Stream {
         }
     }
 
+    @Frozen
     private func genCodes(tree: Array<CTData>, max_code: UInt32, bl_count: Array<UInt16>): Unit {
         var code: UInt32 = 0
         var max_bits: Int64 = Int64(MAX_BITS)
@@ -1811,6 +1808,7 @@ public class Deflate <: Stream {
         }
     }
 
+    @Frozen
     private func buildTree(desc: TreeDescription): Unit {
         var tree: Array<CTData> = desc.dyn_tree
         var stree: Array<CTData> = desc.static_desc.static_tree
@@ -1877,6 +1875,7 @@ public class Deflate <: Stream {
         genCodes(tree, UInt32(max_code), bl_count)
     }
 
+    @Frozen
     private func scanTree(tree: Array<CTData>, max_code: UInt32): Unit {
         var prevlen: Int32 = -1
         var curlen: Int32
@@ -1922,6 +1921,7 @@ public class Deflate <: Stream {
         }
     }
 
+    @Frozen
     private func buildBLTree(): UInt32 {
         scanTree(dyn_ltree, l_desc.max_code)
         scanTree(dyn_dtree, d_desc.max_code)
@@ -1937,6 +1937,7 @@ public class Deflate <: Stream {
         return max_bindex
     }
 
+    @Frozen
     private func storedBlock(s: UInt32, l: UInt32, las: Bool): Unit {
         var start = Int64(s)
         var len = UInt16(l)
@@ -1954,6 +1955,7 @@ public class Deflate <: Stream {
         }
     }
 
+    @Frozen
     private func compressBlock(ltree: Array<CTData>, dtree: Array<CTData>): Unit {
         var dist: UInt32
         var sx: Int64 = lit_bufsize
@@ -1999,6 +2001,7 @@ public class Deflate <: Stream {
         sendBits(UInt32(ltree[END_BLOCK][freq_code]), UInt32(ltree[END_BLOCK][dad_len]))
     }
 
+    @Frozen
     private func sendTree(tree: Array<CTData>, max_code: UInt32): Unit {
         var max_count: UInt32 = 7
         var min_count: UInt32 = 4
@@ -2050,6 +2053,7 @@ public class Deflate <: Stream {
         }
     }
 
+    @Frozen
     private func sendAllTrees(lcodes: UInt32, dcodes: UInt32, blcodes: UInt32): Unit {
         sendBits(lcodes - 257, 5)
         sendBits(dcodes - 1, 5)

@@ -17,3 +17,7 @@
 */oh-package-lock.json5
 code-linter.json5
 oh-package-lock.json5
+**/IDL_Dependencies_List~
+**/build-script-cache
+**/cjpm.lock
+src/main/resources/rawfile/100MB.txt

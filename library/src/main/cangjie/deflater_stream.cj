@@ -21,7 +21,8 @@ sealed abstract class CompressOutputStream <: OutputStream & Resource {
     var aotuOutClose: Bool
 
     protected var error: Int32
-
+    
+    @Frozen
     protected init(out: OutputStream, deflater: Deflate, bufferSize: Int64,
         ownDeflate: Bool, aotuOutClose: Bool) {
         let bufsize = if (bufferSize <= 0) {
@@ -31,7 +32,7 @@ sealed abstract class CompressOutputStream <: OutputStream & Resource {
         }
         this.out = out
         this.deflater = deflater
-        this.buf = Array<Byte>(bufsize, item: 0)
+        this.buf = Array<Byte>(bufsize, repeat: 0)
         this.closed = false
         this.error = 0
         this.syncFlush = false
@@ -40,8 +41,10 @@ sealed abstract class CompressOutputStream <: OutputStream & Resource {
         
     }
 
+    @Frozen
     public open func setDictionary(dict: Array<UInt8>): Int32
 
+    @Frozen
     public func write(buffer: Array<Byte>): Unit {
         if (this.deflater.finished) {
             return
@@ -73,14 +76,17 @@ sealed abstract class CompressOutputStream <: OutputStream & Resource {
                 }
             }
             else {
-                throw IOException(deflater.message)
+                throw IOException(deflater.message)  // cjlint-ignore !G.ERR.02 description
             }
         }
     }
 
+    @Frozen
     public func getErrorCode(): Int32 {
         return this.error
     }
+
+    @Frozen
     public  func flush(): Unit {
         if (this.closed) {
             return
@@ -105,7 +111,7 @@ sealed abstract class CompressOutputStream <: OutputStream & Resource {
                     }
                 }
                 else {
-                    throw IOException(deflater.message)
+                    throw IOException(deflater.message)  // cjlint-ignore !G.ERR.02 description
                 }
                 if (this.deflater.pos_out < this.buf.size) {
                     break
@@ -118,6 +124,7 @@ sealed abstract class CompressOutputStream <: OutputStream & Resource {
         this.out.flush()
     }
 
+    @Frozen
     public func close(): Unit {
         if (this.closed) {
             return
@@ -133,6 +140,7 @@ sealed abstract class CompressOutputStream <: OutputStream & Resource {
         }
     }
 
+    @Frozen
     public func finish(): Unit {
         if (this.closed) {
             return
@@ -155,29 +163,37 @@ sealed abstract class CompressOutputStream <: OutputStream & Resource {
                 }
             }
             else {
-                throw IOException(deflater.message)
+                throw IOException(deflater.message)  // cjlint-ignore !G.ERR.02 description
             }
         }
     }
 
+    @Frozen
     public open func getTotalIn(): Int64 {
         return this.deflater.getTotalIn()
     }
 
+    @Frozen
     public open func getTotalOut(): Int64 {
         return this.deflater.getTotalOut()
     }
+
+    @Frozen
     public open func getAvailIn(): Int64 {
         return this.deflater.avail_in
     }
+
+    @Frozen
     public open func getPositionOut(): Int64 {
         return this.deflater.getOutDataLength()
     }
 
+    @Frozen
     public open func getDeflater(): Deflate {
         return this.deflater
     }
 
+    @Frozen
     public open func isClosed(): Bool{
         return this.closed
     }
@@ -185,7 +201,8 @@ sealed abstract class CompressOutputStream <: OutputStream & Resource {
 
 
 public class DeflaterOutputStream <: CompressOutputStream {
-    public init(out: OutputStream, 
+    @Frozen
+    public init(out: OutputStream,
                 bufferSize!: Int64 = 1024,
                 level!: Int64 = 6,
                 memLevel!: UInt32 = DEF_MEM_LEVEL,
@@ -209,14 +226,15 @@ public class DeflaterOutputStream <: CompressOutputStream {
         this.deflater.deflateInit2(lev, -15, mem, str)
     }
 
+    @Frozen
     public func setDictionary(dict: Array<UInt8>): Int32 {
         return this.deflater.setDictionary(dict)
     }
 }
 
 public class GzipOutputStream <: CompressOutputStream {
-
-    public init(out: OutputStream, 
+    @Frozen
+    public init(out: OutputStream,
                 bufferSize!: Int64 = 1024,
                 level!: Int64 = 6,
                 memLevel!: UInt32 = DEF_MEM_LEVEL,
@@ -240,13 +258,15 @@ public class GzipOutputStream <: CompressOutputStream {
         this.deflater.deflateInit2(lev, 15 + 16, mem, str)
     }
 
-    public func setDictionary(dict: Array<UInt8>): Int32 {
+    @Frozen
+    public func setDictionary(dict: Array<UInt8>): Int32 {   // cjlint-ignore !G.FUN.02 description
         throw Zlib4cjException("GzipOutputStream does not support setDictionary")
     }
 }
 
 public class ZlibOutputStream <: CompressOutputStream {
-    public init(out: OutputStream, 
+    @Frozen
+    public init(out: OutputStream,
                 bufferSize!: Int64 = 1024,
                 level!: Int64 = 6,
                 memLevel!: UInt32 = DEF_MEM_LEVEL,
@@ -270,6 +290,7 @@ public class ZlibOutputStream <: CompressOutputStream {
         this.deflater.deflateInit2(lev, 15, mem, str)
     }
 
+    @Frozen
     public func setDictionary(dict: Array<UInt8>): Int32 {
         return this.deflater.setDictionary(dict)
     }
@@ -295,7 +316,8 @@ sealed abstract class CompressInputStream <: InputStream {
     var cnt: Int64 = 0
     //需要读取的压缩好的数据长度
     var sum: Int64 = 0
-
+    
+    @Frozen
     protected init(input: InputStream, deflater: Deflate, size: Int64,
         ownDeflate: Bool, aotuOutClose: Bool) {
         let bufsize = if (size <= 0) {
@@ -307,7 +329,7 @@ sealed abstract class CompressInputStream <: InputStream {
         //this.out = ByteArrayStream()
         this.deflater = deflater
         //从输入流中读取数据，存在 this.buf 中，用于后续压缩。
-        this.inbuf = Array<Byte>(bufsize, item: 0)
+        this.inbuf = Array<Byte>(bufsize, repeat: 0)
         this.buf = NULL_ARR_UINT8
         this.closed = false
         this.syncFlush = false
@@ -316,8 +338,10 @@ sealed abstract class CompressInputStream <: InputStream {
         this.totalread = 0
     }
 
+    @Frozen
     public func setDictionary(dict: Array<UInt8>): Int32
 
+    @Frozen
     public func read(buffer: Array<Byte>): Int64 {
         if (this.deflater.finished) {
             return -1
@@ -378,7 +402,7 @@ sealed abstract class CompressInputStream <: InputStream {
                     }
                 }
                 else {
-                    throw IOException(deflater.message)
+                    throw IOException(deflater.message)   // cjlint-ignore !G.ERR.02 description
                 }
             }
         }
@@ -390,6 +414,7 @@ sealed abstract class CompressInputStream <: InputStream {
         return cnt
     }
 
+    @Frozen
     public func close(): Unit {
         if (this.closed) {
             return
@@ -422,11 +447,11 @@ sealed abstract class CompressInputStream <: InputStream {
                 }
             }
             else {
-                throw IOException(deflater.message)
+                throw IOException(deflater.message)  // cjlint-ignore !G.ERR.02 description
             }
         }
     }
-    
+
     public open func getTotalIn(): Int64 {
         return this.deflater.getTotalIn()
     }
@@ -475,6 +500,7 @@ public class DeflaterInputStream <: CompressInputStream {
         this.deflater.deflateInit2(lev, -15, mem, str)
     }
 
+    @Frozen
     public func setDictionary(dict: Array<UInt8>): Int32 {
         return this.deflater.setDictionary(dict)
     }
@@ -505,7 +531,8 @@ public class GzipInputStream <: CompressInputStream {
         this.deflater.deflateInit2(lev, 15 + 16, mem, str)
     }
 
-    public func setDictionary(dict: Array<UInt8>): Int32 {
+    @Frozen
+    public func setDictionary(dict: Array<UInt8>): Int32 {  // cjlint-ignore !G.FUN.02 description
         throw Zlib4cjException("GzipInputStream does not support setDictionary")
     }
 }
@@ -535,6 +562,7 @@ public class ZlibInputStream <: CompressInputStream {
         this.deflater.deflateInit2(lev, 15, mem, str)
     }
 
+    @Frozen
     public func setDictionary(dict: Array<UInt8>): Int32 {
         return this.deflater.setDictionary(dict)
     }

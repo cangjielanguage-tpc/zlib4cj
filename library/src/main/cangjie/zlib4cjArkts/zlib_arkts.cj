@@ -52,18 +52,18 @@ public class FastCompressArkts {
     }
 
     public func finish(): Unit {
-        if (File.exists(inputStr)) {
-            File.delete(inputStr)
+        if (exists(inputStr)) {
+            remove(inputStr)
         }
-        if (File.exists(outStr)) {
-            File.delete(outStr)
+        if (exists(outStr)) {
+            remove(outStr)
         }
     }
 
     public func execute(): Unit {
         try {
-            let input = File(inputStr, OpenOption.Open(true, false))
-            let out_ = File(outStr, OpenOption.CreateOrTruncate(true))
+            let input = File(inputStr, OpenMode.Read)
+            let out_ = File(outStr, OpenMode.ReadWrite)
             zlibCompress(input, out_)
             input.close()
             out_.close()
@@ -73,7 +73,7 @@ public class FastCompressArkts {
     }
 
     func zlibCompress(srcFile: File, out: File): Unit {
-        var tempBuf: Array<UInt8> = Array<UInt8>(this.buffersize, item: 0)
+        var tempBuf: Array<UInt8> = Array<UInt8>(this.buffersize, repeat: 0)
         let compress: CompressOutputStream = match (this.wrap) {
             case 1 => ZlibOutputStream(out, bufferSize: this.buffersize, level: this.level, memLevel: UInt32(this.memLevel), strategy: UInt32(this.strategy))
             case 2 => GzipOutputStream(out, bufferSize: this.buffersize, level: this.level, memLevel: UInt32(this.memLevel), strategy: UInt32(this.strategy))
@@ -115,11 +115,11 @@ public class FastDeCompressArkts {
     }
 
     public func finish(): Unit {
-        if (File.exists(inputStr)) {
-            File.delete(inputStr)
+        if (exists(inputStr)) {
+            remove(inputStr)
         }
-        if (File.exists(outStr)) {
-            File.delete(outStr)
+        if (exists(outStr)) {
+            remove(outStr)
         }
     }
 
@@ -129,8 +129,8 @@ public class FastDeCompressArkts {
 
     public func execute(): Unit {
         try {
-            let input = File(inputStr, OpenOption.Open(true, false))
-            let out_ = File(outStr, OpenOption.CreateOrTruncate(true))
+            let input = File(inputStr, OpenMode.Read)
+            let out_ = File(outStr, OpenMode.ReadWrite)
             zlibUncompress(input, out_)
             input.close()
             out_.close()
@@ -140,7 +140,7 @@ public class FastDeCompressArkts {
     }
 
     func zlibUncompress(srcFile: File, out: File): Unit {
-        var tempBuf: Array<UInt8> = Array<UInt8>(1024, item: 0)
+        var tempBuf: Array<UInt8> = Array<UInt8>(1024, repeat: 0)
         let decompress: InflaterOutputStream = match (this.wrap) {
             case 1 => UnZlibOutputStream(out)
             case 2 => GunzipOutputStream(out)
@@ -185,11 +185,11 @@ public class FastAutoDeCompressArkts {
     }
 
     public func finish(): Unit {
-        if (File.exists(inputStr)) {
-            File.delete(inputStr)
+        if (exists(inputStr)) {
+            remove(inputStr)
         }
-        if (File.exists(outStr)) {
-            File.delete(outStr)
+        if (exists(outStr)) {
+            remove(outStr)
         }
     }
 
@@ -199,8 +199,8 @@ public class FastAutoDeCompressArkts {
 
     public func execute(): Unit {
         try {
-            let input = File(inputStr, OpenOption.Open(true, false))
-            let out_ = File(outStr, OpenOption.CreateOrTruncate(true))
+            let input = File(inputStr, OpenMode.Read)
+            let out_ = File(outStr, OpenMode.ReadWrite)
             zlibUncompress(input, out_)
             input.close()
             out_.close()
@@ -210,7 +210,7 @@ public class FastAutoDeCompressArkts {
     }
 
     func zlibUncompress(srcFile: File, out: File): Unit {
-        var tempBuf: Array<UInt8> = Array<UInt8>(1024, item: 0)
+        var tempBuf: Array<UInt8> = Array<UInt8>(1024, repeat: 0)
         let decompress: AutoDecompressOutputStream = AutoDecompressOutputStream(out)
         if (let Some(v) <- this.dict) {
             decompress.setDictionary(v)
@@ -236,9 +236,9 @@ public class FastAutoDeCompressArkts {
 
 @Interop[ArkTS]
 public class CompressStreamArkts {
-    let out_ = ByteArrayStream()
+    let out_ = ByteBuffer()
     let in_: CompressOutputStream
-    var tempArray: Array<Byte> = Array<Byte>(4096, item: 0)
+    var tempArray: Array<Byte> = Array<Byte>(4096, repeat: 0)
     public init(level: Int64, memLevel: Int64, strategy: Int64, buffersize: Int64, wrap: Int64) {
         this.in_ = match (wrap) {
             case 1 => ZlibOutputStream(out_, bufferSize: buffersize, level: level, memLevel: UInt32(memLevel), strategy: UInt32(strategy))
@@ -279,7 +279,7 @@ public class CompressStreamArkts {
     }
 
     public func getOutputAllBytes(): Array<Byte> {
-        this.out_.readToEnd()
+        readToEnd(this.out_)
     }
 
     public func flush(): Unit {
@@ -297,9 +297,9 @@ public class CompressStreamArkts {
 
 @Interop[ArkTS]
 public class DecompressStreamArkts {
-    let out_ = ByteArrayStream()
+    let out_ = ByteBuffer()
     let in_: InflaterOutputStream
-    var tempArray: Array<Byte> = Array<Byte>(8192, item: 0)
+    var tempArray: Array<Byte> = Array<Byte>(8192, repeat: 0)
     public init(wrap: Int64) {
         this.in_ = match(wrap) {
             case 1 => UnZlibOutputStream(out_)
@@ -340,7 +340,7 @@ public class DecompressStreamArkts {
     }
 
     public func getOutputAllBytes(): Array<Byte> {
-        this.out_.readToEnd()
+        readToEnd(this.out_)
     }
 
     public func getRemaining(): Int64 {

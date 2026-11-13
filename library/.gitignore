@@ -6,4 +6,7 @@
 /.test
 oh-package-lock.json5
 /src/main/cangjie/cjpm.lock
-/src/main/cangjie/ark_interop_api/
+/src/main/cangjie/types/libzlib4cj/
+
+**/IDL_Dependencies_List~
+**/build-script-cache

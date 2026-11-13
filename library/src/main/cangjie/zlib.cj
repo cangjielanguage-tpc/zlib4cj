@@ -13,10 +13,10 @@ import std.collection.*
 import std.io.*
 
 public enum ZlibType {
-    | ZLIB
-    | GZIP
-    | DEFLATE
-    | AUTO_DETECT
+    | ZLIB              // cjlint-ignore !G.ENU.01 description
+    | GZIP              // cjlint-ignore !G.ENU.01 description
+    | DEFLATE           // cjlint-ignore !G.ENU.01 description
+    | AUTO_DETECT       // cjlint-ignore !G.ENU.01 description
 }
 
 /**
@@ -26,6 +26,7 @@ public enum ZlibType {
  */
 public class Zlib {
 
+    @Frozen
     public static func compress(data: Array<Byte>, 
                                 wrap!: ZlibType = ZlibType.DEFLATE, 
                                 bufferSize!: Int64 = 1024,
@@ -73,9 +74,9 @@ public class Zlib {
             }
         }
         let size = def.deflateBound(data.size)
-        let out = ByteArrayStream(size)
+        let out = ByteBuffer(size)
         var error = Z_OK
-        let buffer = Array<Byte>(bufsize, item: 0)
+        let buffer = Array<Byte>(bufsize, repeat: 0)
         def.setInBuf(data)
         while(def.avail_in > 0) {
             def.setOutBuf(buffer)
@@ -95,7 +96,7 @@ public class Zlib {
                 }
             }
             else {
-                throw IOException(def.message)
+                throw IOException(def.message)  // cjlint-ignore !G.ERR.02 description
             }
         }
         def.resetOutBuf()
@@ -117,13 +118,14 @@ public class Zlib {
                 }
             }
             else {
-                throw IOException(def.message)
+                throw IOException(def.message)  // cjlint-ignore !G.ERR.02 description
             }
         }
         def.deflateEnd()
-        return out.readToEnd()
+        return readToEnd(out)
     }
 
+    @Frozen
     public static func uncompress(data: Array<Byte>, 
                                     wrap!: ZlibType = ZlibType.AUTO_DETECT, 
                                     bufferSize!: Int64 = 1024, 
@@ -153,8 +155,8 @@ public class Zlib {
                     Inflate(1)
                 }
         }
-        let out = ByteArrayStream()
-        let buffer = Array<Byte>(bufsize, item: 0)
+        let out = ByteBuffer()
+        let buffer = Array<Byte>(bufsize, repeat: 0)
         var error = Z_OK
         inf.setInBuf(data)
         while (inf.avail_in > 0 && error != Z_STREAM_END) {
@@ -194,7 +196,7 @@ public class Zlib {
         }
         inf.inflateEnd()
         inf.end()
-        return out.readToEnd()
+        return readToEnd(out)
     }   
 }
 

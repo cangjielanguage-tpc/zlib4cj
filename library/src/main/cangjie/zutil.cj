@@ -110,6 +110,7 @@ let error_msg: Array<String> = [
     ""
 ]
 
+@Frozen
 func erroMsg(err: Int32): String {
     let index: Int64 = if (err < -6 || err > 2) {
         9
@@ -125,7 +126,7 @@ let bl_order: Array<Int64> = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13
 let BASE: UInt32 = 65521
 let NMAX: Int64 = 5552
 
-
+@Frozen
 func doWhenLen1(sum2:UInt32,adler:UInt32,buf: Array<UInt8>,startpos:Int64):UInt32{
     var sum22 = sum2
     var adler2 = adler
@@ -141,6 +142,7 @@ func doWhenLen1(sum2:UInt32,adler:UInt32,buf: Array<UInt8>,startpos:Int64):UInt3
     return adler2 | (sum22 << 16)
 }
 
+@Frozen
 func doWhenLenLess16(sum2:UInt32,len:Int64,adler:UInt32,buf: Array<UInt8>,startpos:Int64):UInt32{
     var sum22 = sum2
     var startpos2 = startpos
@@ -159,6 +161,7 @@ func doWhenLenLess16(sum2:UInt32,len:Int64,adler:UInt32,buf: Array<UInt8>,startp
     return adler2 | (sum22 << 16)
 }
 
+@Frozen
 public func adler32(check: UInt32, buf: Array<UInt8>, start: Int64, length: Int64): UInt32 {
     var sum2: UInt32 = (check >> 16) & 0xFFFF
     var adler: UInt32 = check & 0xFFFF
@@ -267,6 +270,7 @@ let CRC_TABLE: Array<UInt32> = [
     0x2d02ef8d
 ]
 
+@Frozen
 public func crc32(value: UInt32, buf: Array<UInt8>, start: Int64, length: Int64): UInt32 {
     if (length <= 0) {
         return UInt32(0)
@@ -302,9 +306,9 @@ public func crc32(value: UInt32, buf: Array<UInt8>, start: Int64, length: Int64)
 }
 
 /* Compressed file format: gzip zlib deflate */
-let DEFLATE = 0
-let ZLIB = 1
-let GZIP = 2
+let DEFLATE = 0 // cjlint-ignore !G.ENU.01 description
+let ZLIB = 1    // cjlint-ignore !G.ENU.01 description
+let GZIP = 2    // cjlint-ignore !G.ENU.01 description
 
 let NULL_ARR_UINT8 = Array<UInt8>()
 let NULL_ARR_UINT16 = Array<UInt16>()
