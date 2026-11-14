@@ -243,6 +243,7 @@ struct zlib4cjTest {
 
             this.currentStatus = '测试完成'
             this.performanceResults = results.join('\n')
+            hilog.error(0x00123, '测试完成', this.performanceResults)
         } catch (error) {
             this.currentStatus = '测试失败'
             this.performanceResults = `测试失败: ${error.message}`

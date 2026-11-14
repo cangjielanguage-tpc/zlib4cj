@@ -15,7 +15,8 @@
 
 import taskpool from '@ohos.taskpool';
 import { DataSize, PerformanceResults, readRawFileUint8Array } from '../utils/TaskUtil';
-import { pakoHybirdBenchTestTask } from '../utils/pakoHybirdTask';
+import { zlib4cjHybirdBenchTestTask } from '../utils/pakoHybirdTask';
+import hilog from '@ohos.hilog';
 
 @Entry
 @Component
@@ -26,7 +27,7 @@ struct pakoHybird {
 
   // 修改 runPerformanceTest 方法
   private async runPerformanceTest(data: Uint8Array) {
-    const task = new taskpool.Task(pakoHybirdBenchTestTask, data)
+    const task = new taskpool.Task(zlib4cjHybirdBenchTestTask, data)
     return await taskpool.execute(task)
   }
 
@@ -68,6 +69,7 @@ unzlib:     ${(result as PerformanceResults).unzlib.time}ms`
 
       this.currentStatus = '测试完成'
       this.performanceResults = results.join('\n')
+      hilog.error(0x00123, '测试完成', this.performanceResults)
     } catch (error) {
       this.currentStatus = '测试失败'
       this.performanceResults = `测试失败: ${error.message}`
@@ -81,7 +83,7 @@ unzlib:     ${(result as PerformanceResults).unzlib.time}ms`
       Scroll() {
         Column({ space: 12 }) {
           // 添加性能测试按钮
-          Button('pako Cangjie for ArkTS 性能测试', { type: ButtonType.Normal })
+          Button('zlib4cj 互操作 性能测试', { type: ButtonType.Normal })
             .fontSize(18)
             .fontColor('#000')
             .height(60)

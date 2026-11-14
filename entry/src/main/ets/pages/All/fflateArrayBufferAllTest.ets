@@ -20,6 +20,7 @@ import { fflateTaskAll } from '../../utils/All/fflateTaskAll';
 import { buffer } from '@kit.ArkTS';
 import { TestfflateAllStringTask } from '../../utils/All/fflateStringAllTask';
 import { fflateArrayBufferTaskAll } from '../../utils/All/fflateArrayBufferTaskAll';
+import hilog from '@ohos.hilog';
 
 @Entry
 @Component
@@ -74,6 +75,7 @@ unzlib:     ${(result as PerformanceResults).unzlib.time}ms`
 
       this.currentStatus = '测试完成'
       this.performanceResults = results.join('\n')
+      hilog.error(0x00123, '测试完成', this.performanceResults)
     } catch (error) {
       this.currentStatus = '测试失败'
       this.performanceResults = `测试失败: ${error.message}`

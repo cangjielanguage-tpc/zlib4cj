@@ -25,6 +25,7 @@ import { DeflateCompressStringTask,
   unzlibSyncStringTask,
   zlibSyncStringTask } from '../../utils/fflateStringTask';
 import { buffer, util } from '@kit.ArkTS';
+import hilog from '@ohos.hilog';
 
 interface CompressResult {
   results: PerformanceResults;
@@ -144,6 +145,7 @@ struct fflateStringTest {
 
       this.currentStatus = '测试完成'
       this.performanceResults = results.join('\n')
+      hilog.error(0x00123, '测试完成', this.performanceResults)
     } catch (error) {
       this.currentStatus = '测试失败'
       this.performanceResults = `测试失败: ${error.message}`

@@ -215,7 +215,7 @@ export async function pakoUnZlibTestTask(inputData: Uint8Array): Promise<Perform
 
 
 @Concurrent
-export async function pakoHybirdBenchTestTask(inputData: Uint8Array): Promise<PerformanceResults> {
+export async function zlib4cjHybirdBenchTestTask(inputData: Uint8Array): Promise<PerformanceResults> {
   const results: PerformanceResults = {
     deflate: { time: 0, ratio: 0 },
     gzip: { time: 0, ratio: 0 },

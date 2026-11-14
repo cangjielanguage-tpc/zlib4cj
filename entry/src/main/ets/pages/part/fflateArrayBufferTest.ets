@@ -21,6 +21,7 @@ import fs from '@ohos.file.fs';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { DeflateCompressTaskArrayBuffer, GzipCompressTaskArrayBuffer, ZlibCompressTaskArrayBuffer,
   InflateTaskArrayBuffer, GunzipTaskArrayBuffer, UnzlibTaskArrayBuffer } from '../../utils/fflateArrayBufferTask';
+import hilog from '@ohos.hilog';
 
 interface CompressResult {
   results: PerformanceResults;
@@ -139,6 +140,7 @@ struct fflateTest {
 
       this.currentStatus = '测试完成'
       this.performanceResults = results.join('\n')
+      hilog.error(0x00123, '测试完成', this.performanceResults)
     } catch (error) {
       this.currentStatus = '测试失败'
       this.performanceResults = `测试失败: ${error.message}`
