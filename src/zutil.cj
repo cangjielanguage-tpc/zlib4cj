@@ -179,13 +179,22 @@ public func adler32(check: UInt32, buf: Array<UInt8>, start: Int64, length: Int6
         len -= NMAX
         n = NMAX / 16
         do {
-            var i: Int64 = 0
-            while(i < 16) {
-                adler += UInt32(buf[startpos])
-                sum2 += adler
-                startpos++
-                i++
-            }
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
             n--
         } while (n > 0)
         adler %= BASE
@@ -194,13 +203,22 @@ public func adler32(check: UInt32, buf: Array<UInt8>, start: Int64, length: Int6
     if (len > 0) {
         while (len >= 16) {
             len -= 16
-            var j: Int64 = 0
-            while(j < 16) {
-                adler += UInt32(buf[startpos])
-                sum2 += adler
-                startpos++
-                j++
-            }
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
+            adler += UInt32(buf[startpos]); sum2 += adler; startpos++
         }
         while (len > 0) {
             len--
@@ -270,37 +288,60 @@ let CRC_TABLE: Array<UInt32> = [
     0x2d02ef8d
 ]
 
-@Frozen
+/* Slice-by-8 lookup tables for CRC-32 (reflected polynomial 0xEDB88320), stored
+ * flat: table j occupies CRC_TABLES[j * 256 .. j * 256 + 256]. Table 0 matches
+ * the byte-wise CRC_TABLE above; the derived tables follow the canonical
+ * slicing-by-8 construction t[k][i] = t[0][t[k-1][i] & 0xFF] ^ (t[k-1][i] >> 8). */
+let CRC_TABLES: Array<UInt32> = initCrcTables()
+
+func initCrcTables(): Array<UInt32> {
+    let t = Array<UInt32>(2048, repeat: 0)
+    for (i in 0..256) {
+        var c = UInt32(i)
+        for (_ in 0..8) {
+            c = if ((c & 1) != 0) { 0xEDB88320 ^ (c >> 1) } else { c >> 1 }
+        }
+        t[i] = c
+    }
+    for (j in 1..8) {
+        for (i in 0..256) {
+            let prev = t[(j - 1) * 256 + i]
+            t[j * 256 + i] = t[Int64(prev & 0xFF)] ^ (prev >> 8)
+        }
+    }
+    return t
+}
+
 public func crc32(value: UInt32, buf: Array<UInt8>, start: Int64, length: Int64): UInt32 {
     if (length <= 0) {
-        return UInt32(0)
+        // zlib semantics: crc32(crc, buf, 0) returns crc unchanged.
+        return value
     }
     var crc: UInt32 = value ^ 0xFFFFFFFF
-    var startpos: Int64 = start
-    var len: Int64 = length
-    while (len >= 8) {
-        len -= 8
-        crc = (crc >> 8) ^ CRC_TABLE[Int64((UInt8(crc & 0xFF) ^ buf[startpos]))]
-        startpos++
-        crc = (crc >> 8) ^ CRC_TABLE[Int64((UInt8(crc & 0xFF) ^ buf[startpos]))]
-        startpos++
-        crc = (crc >> 8) ^ CRC_TABLE[Int64((UInt8(crc & 0xFF) ^ buf[startpos]))]
-        startpos++
-        crc = (crc >> 8) ^ CRC_TABLE[Int64((UInt8(crc & 0xFF) ^ buf[startpos]))]
-        startpos++
-        crc = (crc >> 8) ^ CRC_TABLE[Int64((UInt8(crc & 0xFF) ^ buf[startpos]))]
-        startpos++
-        crc = (crc >> 8) ^ CRC_TABLE[Int64((UInt8(crc & 0xFF) ^ buf[startpos]))]
-        startpos++
-        crc = (crc >> 8) ^ CRC_TABLE[Int64((UInt8(crc & 0xFF) ^ buf[startpos]))]
-        startpos++
-        crc = (crc >> 8) ^ CRC_TABLE[Int64((UInt8(crc & 0xFF) ^ buf[startpos]))]
-        startpos++
+    var pos: Int64 = start
+    var remaining: Int64 = length
+    // Slicing-by-8 main loop: 8 table lookups and a few XORs per 8 input bytes
+    // instead of 8 (shift + lookup + xor) rounds.
+    while (remaining >= 8) {
+        var one: UInt32 = UInt32(buf[pos]) | (UInt32(buf[pos + 1]) << 8) |
+            (UInt32(buf[pos + 2]) << 16) | (UInt32(buf[pos + 3]) << 24)
+        one = one ^ crc
+        let p = pos + 4
+        crc = CRC_TABLES[7 * 256 + Int64(one & 0xFF)]
+            ^ CRC_TABLES[6 * 256 + Int64((one >> 8) & 0xFF)]
+            ^ CRC_TABLES[5 * 256 + Int64((one >> 16) & 0xFF)]
+            ^ CRC_TABLES[4 * 256 + Int64(one >> 24)]
+            ^ CRC_TABLES[3 * 256 + Int64(buf[p])]
+            ^ CRC_TABLES[2 * 256 + Int64(buf[p + 1])]
+            ^ CRC_TABLES[1 * 256 + Int64(buf[p + 2])]
+            ^ CRC_TABLES[Int64(buf[p + 3])]
+        pos += 8
+        remaining -= 8
     }
-    while (len > 0) {
-        len--
-        crc = (crc >> 8) ^ CRC_TABLE[Int64((UInt8(crc & 0xFF) ^ buf[startpos]))]
-        startpos++
+    while (remaining > 0) {
+        crc = (crc >> 8) ^ CRC_TABLE[Int64((UInt8(crc & 0xFF) ^ buf[pos]))]
+        pos++
+        remaining--
     }
     return crc ^ 0xFFFFFFFF
 }
