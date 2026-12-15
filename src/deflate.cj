@@ -19,7 +19,6 @@ let D_CODES: UInt32 = 30
 let BL_CODES: UInt32 = 19
 let HEAP_SIZE: UInt32 = 2 * L_CODES + 1
 let MAX_BITS: UInt32 = 15
-let BUF_SIZE: UInt32 = 16
 let TOO_FAR: UInt32 = 4096
 
 let MIN_LOOKAHEAD: UInt32 = MAX_MATCH + MIN_MATCH + 1
@@ -32,6 +31,55 @@ let REPZ_3_10: Int64 = 17
 let REPZ_11_138: Int64 = 18
 
 let SMALLEST: Int64 = 1
+
+/* Stream state set by deflateEnd after the raw tree buffers are released.
+ * Out-of-band value: deflateStateCheck() rejects it, so any deflate()
+ * call on an ended stream returns Z_STREAM_ERROR instead of touching
+ * freed memory (mirrors C zlib's state == Z_NULL). */
+let FREE_STATE: UInt32 = 777
+
+/* Raw memory support for the Huffman-tree hot path. The tree structures
+ * (dyn trees, heap, depth, bl_count) and the per-symbol code tables are
+ * malloc'd/memset'd instead of managed Array<T>: every element access in
+ * downHeap/buildTree/compressBlock/tallyLiteral previously carried a
+ * bounds check plus a GC barrier, which dominated closeEntry time
+ * (build_tree + compress_block were ~20% of total write time). The
+ * buffers are stream-lifetime memory, released by deflateEnd, exactly
+ * like C zlib's own state allocations. */
+@C
+foreign func malloc(size: UIntNative): CPointer<UInt8>
+@C
+foreign func free(ptr: CPointer<UInt8>): Unit
+@C
+foreign func memset(dst: CPointer<UInt8>, value: Int32, num: UIntNative): CPointer<UInt8>
+
+/* Copy a managed UInt16 array into process-lifetime raw memory. Used for
+ * the static Huffman tables and the small per-symbol code tables, which
+ * are read-only after package init and are read through CPointer by the
+ * hot loops so static and dynamic blocks share one code path. */
+func copyU16ArrayToRaw(src: Array<UInt16>): CPointer<UInt16> {
+    let p = unsafe { CPointer<UInt16>(malloc(UIntNative(src.size) * 2)) }
+    for (i in 0..src.size) {
+        unsafe { p.write(i, src[i]) }
+    }
+    return p
+}
+
+func copyU8ArrayToRaw(src: Array<UInt8>): CPointer<UInt8> {
+    let p = unsafe { malloc(UIntNative(src.size)) }
+    for (i in 0..src.size) {
+        unsafe { p.write(i, src[i]) }
+    }
+    return p
+}
+
+func copyU32ArrayToRaw(src: Array<UInt32>): CPointer<UInt32> {
+    let p = unsafe { CPointer<UInt32>(malloc(UIntNative(src.size) * 4)) }
+    for (i in 0..src.size) {
+        unsafe { p.write(i, src[i]) }
+    }
+    return p
+}
 
 /* Compressed state */
 let INIT_STATE: UInt32    = 42
@@ -52,19 +100,15 @@ let BLOCK_DONE: UInt32     = 202
 let FINISH_STARTED: UInt32 = 203
 let FINISH_DONE: UInt32    = 204
 
-let freq_code = 0
-let dad_len = 1
-
-type CTData = Array<UInt16>
 
 class StaticTreeDesc {
     @Frozen
-    StaticTreeDesc(var static_tree: Array<CTData>, var extra_bits: Array<UInt8>, var extra_base: UInt32, var max_element: UInt32, var max_length: UInt32) {}
+    StaticTreeDesc(var static_tree: CPointer<UInt16>, var extra_bits: CPointer<UInt8>, var extra_base: UInt32, var max_element: UInt32, var max_length: UInt32) {}
 }
 
 class TreeDescription {
     @Frozen
-    TreeDescription(var dyn_tree: Array<CTData>, var max_code: UInt32, var static_desc: StaticTreeDesc) {}
+    TreeDescription(var dyn_tree: CPointer<UInt16>, var max_code: UInt32, var static_desc: StaticTreeDesc) {}
 }
 
 let good_length = 0
@@ -74,56 +118,56 @@ let max_chain = 3
 let deflate_func = 4
 
 /* Static Huffman compression code table of literal length */
-let static_ltree: Array<CTData> = [
-    [12,8],[140,8],[76,8],[204,8],[44,8],[172,8],[108,8],[236,8],
-    [28,8],[156,8],[92,8],[220,8],[60,8],[188,8],[124,8],[252,8],
-    [2,8],[130,8],[66,8],[194,8],[34,8],[162,8],[98,8],[226,8],
-    [18,8],[146,8],[82,8],[210,8],[50,8],[178,8],[114,8],[242,8],
-    [10,8],[138,8],[74,8],[202,8],[42,8],[170,8],[106,8],[234,8],
-    [26,8],[154,8],[90,8],[218,8],[58,8],[186,8],[122,8],[250,8],
-    [6,8],[134,8],[70,8],[198,8],[38,8],[166,8],[102,8],[230,8],
-    [22,8],[150,8],[86,8],[214,8],[54,8],[182,8],[118,8],[246,8],
-    [14,8],[142,8],[78,8],[206,8],[46,8],[174,8],[110,8],[238,8],
-    [30,8],[158,8],[94,8],[222,8],[62,8],[190,8],[126,8],[254,8],
-    [1,8],[129,8],[65,8],[193,8],[33,8],[161,8],[97,8],[225,8],
-    [17,8],[145,8],[81,8],[209,8],[49,8],[177,8],[113,8],[241,8],
-    [9,8],[137,8],[73,8],[201,8],[41,8],[169,8],[105,8],[233,8],
-    [25,8],[153,8],[89,8],[217,8],[57,8],[185,8],[121,8],[249,8],
-    [5,8],[133,8],[69,8],[197,8],[37,8],[165,8],[101,8],[229,8],
-    [21,8],[149,8],[85,8],[213,8],[53,8],[181,8],[117,8],[245,8],
-    [13,8],[141,8],[77,8],[205,8],[45,8],[173,8],[109,8],[237,8],
-    [29,8],[157,8],[93,8],[221,8],[61,8],[189,8],[125,8],[253,8],
-    [19,9],[275,9],[147,9],[403,9],[83,9],[339,9],[211,9],[467,9],
-    [51,9],[307,9],[179,9],[435,9],[115,9],[371,9],[243,9],[499,9],
-    [11,9],[267,9],[139,9],[395,9],[75,9],[331,9],[203,9],[459,9],
-    [43,9],[299,9],[171,9],[427,9],[107,9],[363,9],[235,9],[491,9],
-    [27,9],[283,9],[155,9],[411,9],[91,9],[347,9],[219,9],[475,9],
-    [59,9],[315,9],[187,9],[443,9],[123,9],[379,9],[251,9],[507,9],
-    [7,9],[263,9],[135,9],[391,9],[71,9],[327,9],[199,9],[455,9],
-    [39,9],[295,9],[167,9],[423,9],[103,9],[359,9],[231,9],[487,9],
-    [23,9],[279,9],[151,9],[407,9],[87,9],[343,9],[215,9],[471,9],
-    [55,9],[311,9],[183,9],[439,9],[119,9],[375,9],[247,9],[503,9],
-    [15,9],[271,9],[143,9],[399,9],[79,9],[335,9],[207,9],[463,9],
-    [47,9],[303,9],[175,9],[431,9],[111,9],[367,9],[239,9],[495,9],
-    [31,9],[287,9],[159,9],[415,9],[95,9],[351,9],[223,9],[479,9],
-    [63,9],[319,9],[191,9],[447,9],[127,9],[383,9],[255,9],[511,9],
-    [0,7],[64,7],[32,7],[96,7],[16,7],[80,7],[48,7],[112,7],
-    [8,7],[72,7],[40,7],[104,7],[24,7],[88,7],[56,7],[120,7],
-    [4,7],[68,7],[36,7],[100,7],[20,7],[84,7],[52,7],[116,7],
-    [3,8],[131,8],[67,8],[195,8],[35,8],[163,8],[99,8],[227,8]
+let static_ltree: Array<UInt16> = [
+    12,8,140,8,76,8,204,8,44,8,172,8,108,8,236,8,
+    28,8,156,8,92,8,220,8,60,8,188,8,124,8,252,8,
+    2,8,130,8,66,8,194,8,34,8,162,8,98,8,226,8,
+    18,8,146,8,82,8,210,8,50,8,178,8,114,8,242,8,
+    10,8,138,8,74,8,202,8,42,8,170,8,106,8,234,8,
+    26,8,154,8,90,8,218,8,58,8,186,8,122,8,250,8,
+    6,8,134,8,70,8,198,8,38,8,166,8,102,8,230,8,
+    22,8,150,8,86,8,214,8,54,8,182,8,118,8,246,8,
+    14,8,142,8,78,8,206,8,46,8,174,8,110,8,238,8,
+    30,8,158,8,94,8,222,8,62,8,190,8,126,8,254,8,
+    1,8,129,8,65,8,193,8,33,8,161,8,97,8,225,8,
+    17,8,145,8,81,8,209,8,49,8,177,8,113,8,241,8,
+    9,8,137,8,73,8,201,8,41,8,169,8,105,8,233,8,
+    25,8,153,8,89,8,217,8,57,8,185,8,121,8,249,8,
+    5,8,133,8,69,8,197,8,37,8,165,8,101,8,229,8,
+    21,8,149,8,85,8,213,8,53,8,181,8,117,8,245,8,
+    13,8,141,8,77,8,205,8,45,8,173,8,109,8,237,8,
+    29,8,157,8,93,8,221,8,61,8,189,8,125,8,253,8,
+    19,9,275,9,147,9,403,9,83,9,339,9,211,9,467,9,
+    51,9,307,9,179,9,435,9,115,9,371,9,243,9,499,9,
+    11,9,267,9,139,9,395,9,75,9,331,9,203,9,459,9,
+    43,9,299,9,171,9,427,9,107,9,363,9,235,9,491,9,
+    27,9,283,9,155,9,411,9,91,9,347,9,219,9,475,9,
+    59,9,315,9,187,9,443,9,123,9,379,9,251,9,507,9,
+    7,9,263,9,135,9,391,9,71,9,327,9,199,9,455,9,
+    39,9,295,9,167,9,423,9,103,9,359,9,231,9,487,9,
+    23,9,279,9,151,9,407,9,87,9,343,9,215,9,471,9,
+    55,9,311,9,183,9,439,9,119,9,375,9,247,9,503,9,
+    15,9,271,9,143,9,399,9,79,9,335,9,207,9,463,9,
+    47,9,303,9,175,9,431,9,111,9,367,9,239,9,495,9,
+    31,9,287,9,159,9,415,9,95,9,351,9,223,9,479,9,
+    63,9,319,9,191,9,447,9,127,9,383,9,255,9,511,9,
+    0,7,64,7,32,7,96,7,16,7,80,7,48,7,112,7,
+    8,7,72,7,40,7,104,7,24,7,88,7,56,7,120,7,
+    4,7,68,7,36,7,100,7,20,7,84,7,52,7,116,7,
+    3,8,131,8,67,8,195,8,35,8,163,8,99,8,227,8
 ]
 
 /*
  * Compressed code table of the distance interval number in the static huffman policy
  * Fixed 5 bits indicate the range number from 0 to 29. The code value is in reverse order.
  */
-let static_dtree: Array<CTData> = [
-    [0,5],[16,5],[8,5],[24,5],[4,5],
-    [20,5],[12,5],[28,5],[2,5],[18,5],
-    [10,5],[26,5],[6,5],[22,5],[14,5],
-    [30,5],[1,5],[17,5],[9,5],[25,5],
-    [5,5],[21,5],[13,5],[29,5],[3,5],
-    [19,5],[11,5],[27,5],[7,5],[23,5]
+let static_dtree: Array<UInt16> = [
+    0,5,16,5,8,5,24,5,4,5,
+    20,5,12,5,28,5,2,5,18,5,
+    10,5,26,5,6,5,22,5,14,5,
+    30,5,1,5,17,5,9,5,25,5,
+    5,5,21,5,13,5,29,5,3,5,
+    19,5,11,5,27,5,7,5,23,5
 ]
 
 /* Mapping between distance values and ranges */
@@ -190,9 +234,24 @@ let extra_lbits: Array<UInt8> = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
 let extra_dbits: Array<UInt8> = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
 let extra_blbits: Array<UInt8> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 7]
 
-let static_l_desc = StaticTreeDesc(static_ltree, extra_lbits,  LITERALS + UInt32(1), L_CODES,  MAX_BITS)
-let static_d_desc = StaticTreeDesc(static_dtree, extra_dbits,  0,                    D_CODES,  MAX_BITS)
-let static_bl_desc = StaticTreeDesc(NULL_ARR_CTData,          extra_blbits, 0,                    BL_CODES, MAX_BL_BITS)
+/* Raw, read-only copies of the static Huffman tables and the small
+ * per-symbol code tables. They are populated once at package init and
+ * never freed (process lifetime, like C zlib's const tables); the hot
+ * loops read them through CPointer so static and dynamic blocks share a
+ * single code path. */
+let static_ltree_raw = copyU16ArrayToRaw(static_ltree)
+let static_dtree_raw = copyU16ArrayToRaw(static_dtree)
+let extra_lbits_raw = copyU8ArrayToRaw(extra_lbits)
+let extra_dbits_raw = copyU8ArrayToRaw(extra_dbits)
+let extra_blbits_raw = copyU8ArrayToRaw(extra_blbits)
+let length_code_raw = copyU8ArrayToRaw(length_code)
+let dist_code_raw = copyU8ArrayToRaw(dist_code)
+let base_length_raw = copyU32ArrayToRaw(base_length)
+let base_dist_raw = copyU32ArrayToRaw(base_dist)
+
+let static_l_desc = StaticTreeDesc(static_ltree_raw, extra_lbits_raw, LITERALS + UInt32(1), L_CODES,  MAX_BITS)
+let static_d_desc = StaticTreeDesc(static_dtree_raw, extra_dbits_raw, 0,              D_CODES,  MAX_BITS)
+let static_bl_desc = StaticTreeDesc(CPointer<UInt16>(), extra_blbits_raw, 0,          BL_CODES, MAX_BL_BITS)
 
 /**
  * This class Deflate implements the compression function.
@@ -243,10 +302,10 @@ public class Deflate <: Stream {
     private var window_size: UInt32 = w_size * 2
 
     /* prev [current position] = previous position (hash value is the same as current position) */
-    private var prev: Array<UInt16> = NULL_ARR_UINT16
+    private var prev: CPointer<UInt16> = CPointer<UInt16>()
 
     /* head [hash value] = position */
-    private var head: Array<UInt16> = NULL_ARR_UINT16
+    private var head: CPointer<UInt16> = CPointer<UInt16>()
 
     /* Hash value */
     private var ins_h: UInt16 = 0
@@ -274,7 +333,6 @@ public class Deflate <: Stream {
     private var prev_start: UInt32 = 0
     private var prev_length: UInt32 = MIN_MATCH - 1
     private var match_available: Bool = false
-
 
     static let configuration_table: Array<(UInt32,UInt32,UInt32,UInt32,(Deflate, Int32) -> UInt32)> = [
         /*      good lazy nice chain */
@@ -317,30 +375,47 @@ public class Deflate <: Stream {
     /* Compression Policy */
     private var strategy: UInt32 = Z_DEFAULT_STRATEGY
 
-    private var dyn_ltree: Array<CTData> = NULL_ARR_CTData
-    private var dyn_dtree: Array<CTData> = NULL_ARR_CTData
-    private var bl_tree: Array<CTData> = NULL_ARR_CTData
+    /* Huffman tree structures live in raw malloc'd memory (see allocRawTrees):
+     * the tree-building hot path (downHeap/buildTree/genBitLength) and the
+     * per-symbol emitters (tally funcs and compressBlock) touch them several
+     * times per byte, and managed Array accesses there carry bounds checks
+     * plus GC barriers that dominated closeEntry time. */
+    private var dyn_ltree: CPointer<UInt16> = CPointer<UInt16>()
+    private var dyn_dtree: CPointer<UInt16> = CPointer<UInt16>()
+    private var bl_tree: CPointer<UInt16> = CPointer<UInt16>()
 
     private var l_desc: TreeDescription = TreeDescription(dyn_ltree, 0, static_l_desc)
     private var d_desc: TreeDescription = TreeDescription(dyn_dtree, 0, static_d_desc)
     private var bl_desc: TreeDescription = TreeDescription(bl_tree,  0, static_bl_desc)
 
-    private var bl_count: Array<UInt16> = NULL_ARR_UINT16
+    private var bl_count: CPointer<UInt16> = CPointer<UInt16>()
 
-    private var heap: Array<UInt32> = NULL_ARR_UINT32
+    /* Scratch buffer for genCodes (previously a fresh Array allocation on
+     * every call). Entries 1..=MAX_BITS are written before being read on
+     * every invocation, so reuse is safe. */
+    private var next_code_buf: CPointer<UInt16> = CPointer<UInt16>()
+
+    private var heap: CPointer<UInt32> = CPointer<UInt32>()
     private var heap_len: UInt32 = 0
     private var heap_max: Int64 = Int64(HEAP_SIZE)
-    private var depth: Array<UInt8> = NULL_ARR_UINT8
+    private var depth: CPointer<UInt8> = CPointer<UInt8>()
 
-    private var sym_buf: Array<UInt8> = pending_buf
+    /* Raw symbol buffer, indexed by the absolute sym_next exactly like the
+     * previous Array alias of pending_buf (size 4 * lit_bufsize). Only
+     * tallyDistance/tallyLiteral write it and compressBlock reads it, so the
+     * three reads and writes per symbol lose their bounds checks. */
+    private var sym_raw: CPointer<UInt8> = CPointer<UInt8>()
     private var sym_next: Int64 = lit_bufsize
     private var sym_end: Int64 = (lit_bufsize - 1) * 3 + lit_bufsize
+    /* sym_end + lit_bufsize, precomputed once per block: the tally loops
+     * compare sym_next against it on every input byte. */
+    private var sym_flush_point: Int64 = (lit_bufsize - 1) * 3 + lit_bufsize + lit_bufsize
 
     private var opt_len: Int64 = 0
     private var static_len: Int64 = 0
     private var insert: UInt32 = 0
 
-    private var bits_buf: UInt16 = 0
+    private var bits_buf: UInt32 = 0
     private var bits_valid: UInt32 = 0
     private var high_water: UInt64 = 0
 
@@ -362,6 +437,81 @@ public class Deflate <: Stream {
     @Frozen
     public func deflateInit(level: Int64, wbits: Int64): Int32 {
         return this.deflateInit2(level, wbits, DEF_MEM_LEVEL, Z_DEFAULT_STRATEGY)
+    }
+
+    /* Allocate the raw tree buffers (dyn trees, bl_count, genCodes scratch,
+     * heap, depth). Frees any previous buffers first, so running deflateInit2
+     * on an already-initialized stream does not leak. Returns Z_OK, or
+     * Z_MEM_ERROR with every partially allocated buffer released. */
+    private func allocRawTrees(): Int32 {
+        freeRawTrees()
+        let lt = unsafe { CPointer<UInt16>(malloc(UIntNative(2 * HEAP_SIZE) * 2)) }
+        let dt = unsafe { CPointer<UInt16>(malloc(UIntNative(2 * (2 * D_CODES + 1)) * 2)) }
+        let bl = unsafe { CPointer<UInt16>(malloc(UIntNative(2 * (2 * BL_CODES + 1)) * 2)) }
+        let bc = unsafe { CPointer<UInt16>(malloc(UIntNative(MAX_BITS + 1) * 2)) }
+        let nc = unsafe { CPointer<UInt16>(malloc(UIntNative(MAX_BITS + 1) * 2)) }
+        let hp = unsafe { CPointer<UInt32>(malloc(UIntNative(HEAP_SIZE) * 4)) }
+        let dp = unsafe { malloc(UIntNative(HEAP_SIZE)) }
+        let sy = unsafe { malloc(UIntNative(4 * lit_bufsize)) }
+        let pv = unsafe { CPointer<UInt16>(malloc(UIntNative(w_size) * 2)) }
+        let hd = unsafe { CPointer<UInt16>(malloc(UIntNative(hash_size) * 2)) }
+        if (lt.isNull() || dt.isNull() || bl.isNull() || bc.isNull() ||
+            nc.isNull() || hp.isNull() || dp.isNull() || sy.isNull() ||
+            pv.isNull() || hd.isNull()) {
+            unsafe {
+                if (!lt.isNull()) { free(CPointer<UInt8>(lt)) }
+                if (!dt.isNull()) { free(CPointer<UInt8>(dt)) }
+                if (!bl.isNull()) { free(CPointer<UInt8>(bl)) }
+                if (!bc.isNull()) { free(CPointer<UInt8>(bc)) }
+                if (!nc.isNull()) { free(CPointer<UInt8>(nc)) }
+                if (!hp.isNull()) { free(CPointer<UInt8>(hp)) }
+                if (!dp.isNull()) { free(dp) }
+                if (!sy.isNull()) { free(sy) }
+                if (!pv.isNull()) { free(CPointer<UInt8>(pv)) }
+                if (!hd.isNull()) { free(CPointer<UInt8>(hd)) }
+            }
+            return Z_MEM_ERROR
+        }
+        unsafe {
+            memset(CPointer<UInt8>(lt), 0, UIntNative(2 * HEAP_SIZE) * 2)
+            memset(CPointer<UInt8>(dt), 0, UIntNative(2 * (2 * D_CODES + 1)) * 2)
+            memset(CPointer<UInt8>(bl), 0, UIntNative(2 * (2 * BL_CODES + 1)) * 2)
+            memset(CPointer<UInt8>(bc), 0, UIntNative(MAX_BITS + 1) * 2)
+            memset(CPointer<UInt8>(nc), 0, UIntNative(MAX_BITS + 1) * 2)
+            memset(CPointer<UInt8>(hp), 0, UIntNative(HEAP_SIZE) * 4)
+            memset(dp, 0, UIntNative(HEAP_SIZE))
+            memset(sy, 0, UIntNative(4 * lit_bufsize))
+            memset(CPointer<UInt8>(pv), 0, UIntNative(w_size) * 2)
+            memset(CPointer<UInt8>(hd), 0, UIntNative(hash_size) * 2)
+        }
+        this.dyn_ltree = lt
+        this.dyn_dtree = dt
+        this.bl_tree = bl
+        this.bl_count = bc
+        this.next_code_buf = nc
+        this.heap = hp
+        this.depth = dp
+        this.sym_raw = sy
+        this.prev = pv
+        this.head = hd
+        return Z_OK
+    }
+
+    /* Release the raw tree buffers. Pointers are nulled so a repeated call
+     * (double deflateEnd) cannot double-free. */
+    private func freeRawTrees(): Unit {
+        unsafe {
+            if (!dyn_ltree.isNull()) { free(CPointer<UInt8>(dyn_ltree)); dyn_ltree = CPointer<UInt16>() }
+            if (!dyn_dtree.isNull()) { free(CPointer<UInt8>(dyn_dtree)); dyn_dtree = CPointer<UInt16>() }
+            if (!bl_tree.isNull()) { free(CPointer<UInt8>(bl_tree)); bl_tree = CPointer<UInt16>() }
+            if (!bl_count.isNull()) { free(CPointer<UInt8>(bl_count)); bl_count = CPointer<UInt16>() }
+            if (!next_code_buf.isNull()) { free(CPointer<UInt8>(next_code_buf)); next_code_buf = CPointer<UInt16>() }
+            if (!heap.isNull()) { free(CPointer<UInt8>(heap)); heap = CPointer<UInt32>() }
+            if (!depth.isNull()) { free(depth); depth = CPointer<UInt8>() }
+            if (!sym_raw.isNull()) { free(sym_raw); sym_raw = CPointer<UInt8>() }
+            if (!prev.isNull()) { free(CPointer<UInt8>(prev)); prev = CPointer<UInt16>() }
+            if (!head.isNull()) { free(CPointer<UInt8>(head)); head = CPointer<UInt16>() }
+        }
     }
 
     @Frozen
@@ -403,26 +553,22 @@ public class Deflate <: Stream {
         this.window_size = w_size * 2
         try {
             this.window = Array<UInt8>(Int64(window_size), repeat: 0)
-            this.prev = Array<UInt16>(Int64(w_size), repeat: 0)
-            this.head = Array<UInt16>(Int64(hash_size), repeat: 0)
             this.high_water = 0
             this.lit_bufsize = 1 << (memLevel + 6)
             this.pending_buf = Array<UInt8>(this.lit_bufsize * 4, repeat: 0)
             this.pending_buf_size = this.lit_bufsize * 4
-            this.bl_count = Array<UInt16>(Int64(MAX_BITS + 1), repeat: 0)
-            this.bl_tree = Array<CTData>(Int64(2 * BL_CODES + 1), {_ => [0,0]})
-            this.dyn_dtree = Array<CTData>(Int64(2 * D_CODES + 1), {_ => [0,0]})
-            this.dyn_ltree = Array<CTData>(Int64(HEAP_SIZE), {_ => [0,0]})
-            this.heap = Array<UInt32>(Int64(HEAP_SIZE), repeat: 0)
-            this.depth = Array<UInt8>(Int64(HEAP_SIZE), repeat: 0)
         } catch (e: Exception) {
             this.status = FINISH_STATE
             this.message = erroMsg(Z_MEM_ERROR)
             deflateEnd()
             return Z_MEM_ERROR
         }
-        this.sym_buf = this.pending_buf //TODO + this.lit_bufsize
-
+        if (allocRawTrees() != Z_OK) {
+            this.status = FINISH_STATE
+            this.message = erroMsg(Z_MEM_ERROR)
+            deflateEnd()
+            return Z_MEM_ERROR
+        }
         this.sym_end = (this.lit_bufsize - 1) * 3;
         this.level = Int64(level)
         this.strategy = UInt32(strategy)
@@ -434,14 +580,62 @@ public class Deflate <: Stream {
     }
 
     @Frozen
-    func deflateReset(): Int32 {
-        var ret = deflateResetKeep()
-        if (ret == Z_OK) {
+    public func deflateReset(): Int32 {
+        // Reject streams ended by deflateEnd (FREE_STATE): treeInit below
+        // would otherwise memset the already-freed raw tree buffers.
+        if (deflateStateCheck() != 0) {
+            return Z_STREAM_ERROR
+        }
+        let ret = deflateResetKeep()
+        if (ret != Z_OK) {
             return ret
         }
-        return ret
+        // lm_init + _tr_init equivalents so a reused Deflate starts a fresh,
+        // independent stream against the already-allocated window/hash/trees.
+        // Without clearing the LZ77 match-finder state, stale strstart and
+        // head[] entries would make the next stream emit references into the
+        // PREVIOUS stream's window contents, corrupting the output.
+        this.window_size = w_size * 2
+        this.max_dist = w_size - MIN_LOOKAHEAD
+        // Raw head table: bulk-clear instead of the per-element loop.
+        unsafe {
+            memset(CPointer<UInt8>(head), 0, UIntNative(hash_size) * 2)
+        }
+        this.ins_h = 0
+        this.strstart = 0
+        this.block_start = 0
+        this.lookahead = 0
+        this.insert = 0
+        this.match_length = MIN_MATCH - 1
+        this.prev_length = MIN_MATCH - 1
+        this.match_available = false
+        this.high_water = 0
+        this.finished = false
+        treeInit()
+        return Z_OK
     }
 
+    /**
+     * Change compression level and strategy without re-allocating the window,
+     * hash table, trees or pending buffer. Mirrors C zlib's deflateParams().
+     * Call deflateReset() first when this is used between independent entries.
+     */
+    @Frozen
+    public func setLevelStrategy(lev: Int64, strat: UInt32): Int32 {
+        let lvl = if (lev == Z_DEFAULT_COMPRESSION) {
+            Int64(6)
+        } else if (lev < 0 || lev > 9) {
+            return Z_STREAM_ERROR
+        } else {
+            lev
+        }
+        if (strat > Z_FIXED) {
+            return Z_STREAM_ERROR
+        }
+        this.level = lvl
+        this.strategy = strat
+        return Z_OK
+    }
 
     @Frozen
     func deflateResetKeep(): Int32 {
@@ -466,7 +660,6 @@ public class Deflate <: Stream {
         this.last_flush = -2
         return Z_OK
     }
-
 
     @Frozen
     func hcrcUpdate(beg: Int64) {
@@ -758,8 +951,8 @@ public class Deflate <: Stream {
                 } else if (flush != Z_BLOCK) {
                     storedBlock(0, 0, false)
                     if (flush == Z_FULL_FLUSH) {
-                        for (i in 0..head.size) {
-                            head[i] = 0
+                        unsafe {
+                            memset(CPointer<UInt8>(head), 0, UIntNative(hash_size) * 2)
                         }
                         if (lookahead == 0) {
                             strstart = 0
@@ -822,7 +1015,7 @@ public class Deflate <: Stream {
      * @since 0.24.2
      */
     @Frozen
-    public func deflateEnd(): Int32 { // TODO
+    public func deflateEnd(): Int32 {
         if (deflateStateCheck() != 0) {
             message = erroMsg(Z_STREAM_ERROR)
             return Z_STREAM_ERROR
@@ -832,6 +1025,12 @@ public class Deflate <: Stream {
             return Z_DATA_ERROR
         }
         this.finished = true
+        // Release the raw tree buffers (see allocRawTrees) and mark the
+        // stream ended: FREE_STATE fails deflateStateCheck, so any later
+        // deflate()/deflateReset() call returns Z_STREAM_ERROR instead of
+        // dereferencing freed memory (C zlib semantics).
+        freeRawTrees()
+        this.status = FREE_STATE
         return Z_OK
     }
 
@@ -934,8 +1133,8 @@ public class Deflate <: Stream {
         var start: Int64 = 0
         if (dict.size >= Int64(w_size)) {
             if (wrap == 0) {
-                for (i in 0..head.size) {
-                    head[i] = 0
+                unsafe {
+                    memset(CPointer<UInt8>(head), 0, UIntNative(hash_size) * 2)
                 }
                 strstart = 0
                 block_start = 0
@@ -958,8 +1157,10 @@ public class Deflate <: Stream {
             n = lookahead - (MIN_MATCH - 1)
             do {
                 updateHash(ins_h, window[Int64(str + MIN_MATCH - 1)])
-                prev[Int64(str & w_mask)] = head[Int64(ins_h)]
-                head[Int64(ins_h)] = UInt16(str)
+                unsafe {
+                    prev.write(Int64(str & w_mask), head.read(Int64(ins_h)))
+                    head.write(Int64(ins_h), UInt16(str))
+                }
                 str++
                 n--
             } while (n > 0)
@@ -1018,15 +1219,16 @@ public class Deflate <: Stream {
 
     @Frozen
     private func sendBits(value: UInt32, length: UInt32): Unit {
-        if (length > BUF_SIZE - bits_valid) {
-            bits_buf |= UInt16((value << bits_valid) & 0xFFFF)
-            putShort(bits_buf)
-            bits_buf = UInt16((value >> (BUF_SIZE - bits_valid)) & 0xFFFF)
-            bits_valid = bits_valid + length - BUF_SIZE
-        } else {
-            bits_buf |= UInt16((value << bits_valid) & 0xFFFF)
-            bits_valid += length
+        // 32-bit accumulator: emit whole bytes whenever at least 8 bits are
+        // pending. Produces the identical byte stream as the old 16-bit
+        // version (LSB-first packing) with half the flush cycles.
+        while (bits_valid + length > 32) {
+            putByte(UInt8(bits_buf & 0xFF))
+            bits_buf >>= 8
+            bits_valid -= 8
         }
+        bits_buf |= value << bits_valid
+        bits_valid += length
     }
 
     @Frozen
@@ -1039,11 +1241,9 @@ public class Deflate <: Stream {
         if (len == 0) {
             return
         }
-        for (i in 0..len) {
-            next_out[pos_out] = pending_buf[pending_start]
-            pos_out++
-            pending_start++
-        }
+        pending_buf.copyTo(next_out, pending_start, pos_out, len)
+        pos_out += len
+        pending_start += len
         avail_out -= len
         total_out += len
         pending -= Int64(len)
@@ -1055,32 +1255,41 @@ public class Deflate <: Stream {
     @Frozen
     private func tallyDistance(distance: UInt32, length: UInt32): Bool {
         var dist: UInt32 = distance
-        pending_buf[sym_next] = UInt8(dist & 0xFF)
-        sym_next++
-        pending_buf[sym_next] = UInt8((dist >> 8) & 0xFF)
-        sym_next++
-        pending_buf[sym_next] = UInt8(length & 0xFF)
-        sym_next++
-        dist--
-        dyn_ltree[Int64(length_code[Int64(length)]) + Int64(LITERALS) + 1][freq_code]++
-        if (dist < 256) {
-            dyn_dtree[Int64(dist_code[Int64(dist)])][freq_code]++
-        } else {
-            dyn_dtree[Int64(dist_code[256 + Int64(dist >> 7)])][freq_code]++
+        unsafe {
+            let sr = sym_raw
+            sr.write(sym_next, UInt8(dist & 0xFF))
+            sym_next++
+            sr.write(sym_next, UInt8((dist >> 8) & 0xFF))
+            sym_next++
+            sr.write(sym_next, UInt8(length & 0xFF))
+            sym_next++
+            dist--
+            let lIdx: Int64 = 2 * (Int64(length_code_raw.read(Int64(length))) + Int64(LITERALS) + 1)
+            dyn_ltree.write(lIdx, dyn_ltree.read(lIdx) + 1)
+            let dIdx: Int64 = if (dist < 256) {
+                2 * Int64(dist_code_raw.read(Int64(dist)))
+            } else {
+                2 * Int64(dist_code_raw.read(256 + Int64(dist >> 7)))
+            }
+            dyn_dtree.write(dIdx, dyn_dtree.read(dIdx) + 1)
         }
-        return sym_next == sym_end + lit_bufsize
+        return sym_next == sym_flush_point
     }
 
     @Frozen
     private func tallyLiteral(c: UInt8): Bool {
-        sym_buf[sym_next] = 0
-        sym_next++
-        sym_buf[sym_next] = 0
-        sym_next++
-        sym_buf[sym_next] = c
-        sym_next++
-        dyn_ltree[Int64(c)][freq_code]++
-        return sym_next == sym_end + lit_bufsize
+        unsafe {
+            let sr = sym_raw
+            sr.write(sym_next, 0)
+            sym_next++
+            sr.write(sym_next, 0)
+            sym_next++
+            sr.write(sym_next, c)
+            sym_next++
+            let idx: Int64 = 2 * Int64(c)
+            dyn_ltree.write(idx, dyn_ltree.read(idx) + 1)
+        }
+        return sym_next == sym_flush_point
     }
 
     // configuration_table
@@ -1219,11 +1428,24 @@ public class Deflate <: Stream {
     // configuration_table
     @Frozen
     private static func deflateFast(that: Deflate, flush: Int32): UInt32 {
+        // Cache immutable-in-call references: the window is only reallocated
+        // by deflateInit2 (never during deflate) and fillWindow slides its
+        // contents in place, so the array identity is stable here.
+        let win = that.window
+        let headTable = that.head
+        let prevChain = that.prev
+        let hashShift = that.hash_shift
+        let hashMask16 = UInt16(that.hash_mask)
+        // ins_h in a register across the loop (see deflateSlow for the sync
+        // discipline: field written back around fillWindow and at exits).
+        var insH = that.ins_h
         var hash_head: UInt32 = 0
         var bflush: Bool
         while (true) {
             if (that.lookahead < MIN_LOOKAHEAD) {
+                that.ins_h = insH
                 that.fillWindow()
+                insH = that.ins_h
                 if (that.lookahead < MIN_LOOKAHEAD && flush == Z_NO_FLUSH) {
                     return NEED_MORE
                 }
@@ -1233,7 +1455,13 @@ public class Deflate <: Stream {
             }
             hash_head = 0
             if (that.lookahead >= MIN_MATCH) {
-                hash_head = that.insertString(that.strstart)
+                // Inline of insertString.
+                insH = ((insH << hashShift) ^ UInt16(win[Int64(that.strstart) + 2])) & hashMask16
+                unsafe {
+                    hash_head = UInt32(headTable.read(Int64(insH)))
+                    prevChain.write(Int64(that.strstart & that.w_mask), UInt16(hash_head))
+                    headTable.write(Int64(insH), UInt16(that.strstart))
+                }
             }
             if (hash_head != 0 && (that.strstart - hash_head) <= that.max_dist) {
                 that.match_length = that.longestMatch(hash_head)
@@ -1243,20 +1471,28 @@ public class Deflate <: Stream {
                 that.lookahead -= that.match_length
                 if (that.match_length <= that.max_insert_length && that.lookahead >= MIN_MATCH) {
                     that.match_length--
+                    // Inline of insertString for each covered position: the
+                    // hash chain insert runs once per matched byte, so the
+                    // method call + repeated field loads are worth removing.
                     do {
-                        that.strstart++
-                        that.insertString(that.strstart)
-                        that.match_length--
+                        that.strstart += 1
+                        let p: Int64 = Int64(that.strstart)
+                        insH = ((insH << hashShift) ^ UInt16(win[p + 2])) & hashMask16
+                        unsafe {
+                            prevChain.write(Int64(that.strstart & that.w_mask), headTable.read(Int64(insH)))
+                            headTable.write(Int64(insH), UInt16(that.strstart))
+                        }
+                        that.match_length -= 1
                     } while (that.match_length != 0)
                     that.strstart++
                 } else {
                     that.strstart += that.match_length
                     that.match_length = 0
-                    that.ins_h = UInt16(that.window[Int64(that.strstart)])
-                    that.updateHash(that.ins_h, that.window[Int64(that.strstart) + 1])
+                    insH = UInt16(win[Int64(that.strstart)])
+                    insH = ((insH << hashShift) ^ UInt16(win[Int64(that.strstart) + 1])) & hashMask16
                 }
             } else {
-                bflush = that.tallyLiteral(that.window[Int64(that.strstart)])
+                bflush = that.tallyLiteral(win[Int64(that.strstart)])
                 that.lookahead--
                 that.strstart++
             }
@@ -1265,10 +1501,12 @@ public class Deflate <: Stream {
                 that.block_start = Int64(that.strstart)
                 that.flushPending()
                 if (that.avail_out == 0) {
+                    that.ins_h = insH
                     return NEED_MORE
                 }
             }
         }
+        that.ins_h = insH
         that.insert = if (that.strstart < MIN_MATCH - 1) { that.strstart } else { MIN_MATCH - 1 }
         if (flush == Z_FINISH) {
             that.flushBlock(that.block_start, Int64(that.strstart) - that.block_start, true)
@@ -1300,11 +1538,26 @@ public class Deflate <: Stream {
     // configuration_table
     @Frozen
     private static func deflateSlow(that: Deflate, flush: Int32): UInt32 {
+        // Window/chain arrays are stable during deflate (see deflateFast).
+        let win = that.window
+        let headTable = that.head
+        let prevChain = that.prev
+        let wMask = that.w_mask
+        let hashShift = that.hash_shift
+        let hashMask16 = UInt16(that.hash_mask)
+        // ins_h lives in a register across the loop: insertString/updateHash
+        // become inline expressions, so the hash state stops round-tripping
+        // through the object field on every input position. The field is
+        // written back at each fillWindow call (which mutates it) and at
+        // every exit.
+        var insH = that.ins_h
         var hash_head: UInt32 = 0
         var bflush: Bool = false
         while (true) {
             if (that.lookahead < MIN_LOOKAHEAD) {
+                that.ins_h = insH
                 that.fillWindow()
+                insH = that.ins_h
                 if (that.lookahead < MIN_LOOKAHEAD && flush == Z_NO_FLUSH) {
                     return NEED_MORE
                 }
@@ -1314,7 +1567,14 @@ public class Deflate <: Stream {
             }
             hash_head = 0
             if (that.lookahead >= MIN_MATCH) {
-                hash_head = that.insertString(that.strstart)
+                // Inline of insertString: hash update + chain head read/write
+                // with no method call and no ins_h field round-trip.
+                insH = ((insH << hashShift) ^ UInt16(win[Int64(that.strstart) + 2])) & hashMask16
+                unsafe {
+                    hash_head = UInt32(headTable.read(Int64(insH)))
+                    prevChain.write(Int64(that.strstart & wMask), UInt16(hash_head))
+                    headTable.write(Int64(insH), UInt16(that.strstart))
+                }
             }
 
             that.prev_length = that.match_length
@@ -1337,9 +1597,11 @@ public class Deflate <: Stream {
                 do {
                     that.strstart++
                     if (that.strstart <= max_insert) {
-                        that.updateHash(that.ins_h, that.window[Int64(that.strstart) + 2])
-                        that.prev[Int64(that.strstart & that.w_mask)] = that.head[Int64(that.ins_h)]
-                        that.head[Int64(that.ins_h)] = UInt16(that.strstart)
+                        insH = ((insH << hashShift) ^ UInt16(win[Int64(that.strstart) + 2])) & hashMask16
+                        unsafe {
+                            prevChain.write(Int64(that.strstart & wMask), headTable.read(Int64(insH)))
+                            headTable.write(Int64(insH), UInt16(that.strstart))
+                        }
                     }
                     that.prev_length--
                 } while (that.prev_length != 0)
@@ -1351,11 +1613,12 @@ public class Deflate <: Stream {
                     that.block_start = Int64(that.strstart)
                     that.flushPending()
                     if (that.avail_out == 0) {
+                        that.ins_h = insH
                         return NEED_MORE
                     }
                 }
             } else if (that.match_available) {
-                bflush = that.tallyLiteral(that.window[Int64(that.strstart) - 1])
+                bflush = that.tallyLiteral(win[Int64(that.strstart) - 1])
                 if (bflush) {
                     that.flushBlock(that.block_start, Int64(that.strstart) - that.block_start, false)
                     that.block_start = Int64(that.strstart)
@@ -1364,6 +1627,7 @@ public class Deflate <: Stream {
                 that.strstart++
                 that.lookahead--
                 if (that.avail_out == 0) {
+                    that.ins_h = insH
                     return NEED_MORE
                 }
             } else {
@@ -1373,9 +1637,10 @@ public class Deflate <: Stream {
             }
         }
         if (that.match_available) {
-            bflush = that.tallyLiteral(that.window[Int64(that.strstart) - 1])
+            bflush = that.tallyLiteral(win[Int64(that.strstart) - 1])
             that.match_available = false
         }
+        that.ins_h = insH
         that.insert = if (that.strstart < MIN_MATCH - 1) { that.strstart } else { MIN_MATCH - 1 }
         if (flush == Z_FINISH) {
             that.flushBlock(that.block_start, Int64(that.strstart) - that.block_start, true)
@@ -1400,6 +1665,9 @@ public class Deflate <: Stream {
 
     @Frozen
     private func fillWindow(): Unit {
+        let win = window
+        let headTable = head
+        let prevChain = prev
         var n: UInt32
         var more: UInt32
         var offset: UInt32
@@ -1408,7 +1676,7 @@ public class Deflate <: Stream {
             if (strstart >= window_size - MIN_LOOKAHEAD) {
                 offset = w_size - more
                 for (i in 0..Int64(offset)) {
-                    window[i] = window[i + Int64(w_size)]
+                    win[i] = win[i + Int64(w_size)]
                 }
                 match_start -= Int64(w_size)
                 strstart -= w_size
@@ -1417,29 +1685,33 @@ public class Deflate <: Stream {
                     insert = strstart
                 }
                 let off = UInt16(w_size)
-                for (i in 0..head.size) {
-                    let j = head[i]
-                    head[i] = if (j > off) { j - off } else { 0 }
-                }
-                for (i in 0..prev.size) {
-                    let j = prev[i]
-                    prev[i] = if (j > off) { j - off } else { 0 }
+                unsafe {
+                    for (i in 0..Int64(hash_size)) {
+                        let j = headTable.read(i)
+                        headTable.write(i, if (j > off) { j - off } else { 0 })
+                    }
+                    for (i in 0..Int64(w_size)) {
+                        let j = prevChain.read(i)
+                        prevChain.write(i, if (j > off) { j - off } else { 0 })
+                    }
                 }
                 more += w_size
             }
             if (avail_in == 0) {
                 break
             }
-            n = readBuf(window, strstart + lookahead, more)
+            n = readBuf(win, strstart + lookahead, more)
             lookahead += n
             /* to do: */
             if (lookahead + insert >= MIN_MATCH) {
                 var str: Int64 = Int64(strstart - insert)
-                updateHash(UInt16(window[str]), window[str + 1])
+                updateHash(UInt16(win[str]), win[str + 1])
                 while (insert != 0) {
-                    updateHash(ins_h, window[str + Int64(MIN_MATCH) - 1])
-                    prev[str & Int64(w_mask)] = head[Int64(ins_h)]
-                    head[Int64(ins_h)] = UInt16(str)
+                    updateHash(ins_h, win[str + Int64(MIN_MATCH) - 1])
+                    unsafe {
+                        prevChain.write(str & Int64(w_mask), headTable.read(Int64(ins_h)))
+                        headTable.write(Int64(ins_h), UInt16(str))
+                    }
                     str++
                     insert--
                     if (lookahead + insert < MIN_MATCH) {
@@ -1457,11 +1729,17 @@ public class Deflate <: Stream {
 
     @Frozen
     private func insertString(pos: UInt32): UInt32 {
-        updateHash(ins_h, window[Int64(pos) + 2])
-        let prev_pos: UInt32 = UInt32(head[Int64(ins_h)])
-        prev[Int64(pos & w_mask)] = UInt16(prev_pos)
-        head[Int64(ins_h)] = UInt16(pos)
-        return prev_pos
+        // Hot: called once per position. Cache the three tables locally.
+        let win = window
+        let headTable = head
+        let prevChain = prev
+        updateHash(ins_h, win[Int64(pos) + 2])
+        unsafe {
+            let prev_pos: UInt32 = UInt32(headTable.read(Int64(ins_h)))
+            prevChain.write(Int64(pos & w_mask), UInt16(prev_pos))
+            headTable.write(Int64(ins_h), UInt16(pos))
+            return prev_pos
+        }
     }
 
     @Frozen
@@ -1474,10 +1752,10 @@ public class Deflate <: Stream {
             return 0
         }
         avail_in -= len
-        for (i in 0..len) {
-            buf[Int64(start) + i] = next_in[pos_in]
-            pos_in++
-        }
+        // Bulk copy from the pending input into the window (one memmove-style
+        // copy instead of a byte-at-a-time loop).
+        next_in.copyTo(buf, pos_in, Int64(start), len)
+        pos_in += len
         match (wrap) {
             case 2 => adler = crc32(adler, buf, Int64(start), len)
             case 1 => adler = adler32(adler, buf, Int64(start), len)
@@ -1489,14 +1767,20 @@ public class Deflate <: Stream {
 
     @Frozen
     private func longestMatch(curmatch: UInt32): UInt32 {
-        var len: UInt32
+        // Hot loop: hoist the window/chain arrays into locals (avoids repeated
+        // field loads) and do all index math in Int64 (avoids a UInt32->Int64
+        // conversion on every window access). The candidate ordering and the
+        // produced match length are identical to the previous version, so the
+        // compressed output stays bit-for-bit the same.
+        let win = window
+        let prevChain = prev
         var cur_match: UInt32 = curmatch
         var chain_length: UInt32 = max_chain_length
         var best_len: UInt32 = prev_length
         var nice_len: UInt32 = nice_length
-        var limit: UInt32 = if (strstart > max_dist) {strstart - max_dist} else { 0 }
-        var cur_pos: UInt32 = strstart
-        var max_pos: UInt32 = strstart + if (lookahead >= MAX_MATCH) { MAX_MATCH } else { lookahead }
+        let limit: UInt32 = if (strstart > max_dist) { strstart - max_dist } else { 0 }
+        let max_pos: Int64 = Int64(strstart) + if (lookahead >= MAX_MATCH) { Int64(MAX_MATCH) } else { Int64(lookahead) }
+        let scan0: Int64 = Int64(strstart)
         if (prev_length >= good_length) {
             chain_length >>= 2
         }
@@ -1504,30 +1788,35 @@ public class Deflate <: Stream {
             nice_len = lookahead
         }
         do {
-            var match_pos: UInt32 = cur_match
-            if (window[Int64(match_pos + best_len)] != window[Int64(cur_pos + best_len)] || 
-                window[Int64(match_pos + best_len - 1)] != window[Int64(cur_pos + best_len - 1)] || 
-                window[Int64(match_pos)] != window[Int64(cur_pos)] || 
-                window[Int64(match_pos + 1)] != window[Int64(cur_pos + 1)]) {
-                cur_match = UInt32(prev[Int64(cur_match & w_mask)])
-                chain_length--
+            let match_pos: Int64 = Int64(cur_match)
+            let best: Int64 = Int64(best_len)
+            // Quick reject: candidate must agree at the tail pair and the
+            // head pair of the current best match.
+            if (win[match_pos + best] != win[scan0 + best] ||
+                win[match_pos + best - 1] != win[scan0 + best - 1] ||
+                win[match_pos] != win[scan0] ||
+                win[match_pos + 1] != win[scan0 + 1]) {
+                unsafe {
+                    cur_match = UInt32(prevChain.read(Int64(cur_match & w_mask)))
+                }
+                chain_length -= 1
                 /* The break code is added to the language bug. To do: The code is deleted after this problem is solved. */
                 if (cur_match > limit && chain_length != 0) {
                     continue
                 }
                 break
             }
-            match_pos += 2
-            cur_pos += 2
-            while (cur_pos < max_pos) {
-                if (window[Int64(match_pos)] != window[Int64(cur_pos)]) {
+            // Full compare from offset 2 (offsets 0 and 1 already verified).
+            var sp: Int64 = scan0 + 2
+            var mp: Int64 = match_pos + 2
+            while (sp < max_pos) {
+                if (win[mp] != win[sp]) {
                     break
                 }
-                cur_pos++
-                match_pos++
+                sp += 1
+                mp += 1
             }
-            len = cur_pos - strstart
-            cur_pos = strstart
+            let len: UInt32 = UInt32(sp - scan0)
             if (len > best_len) {
                 match_start = Int64(cur_match)
                 best_len = len
@@ -1535,8 +1824,10 @@ public class Deflate <: Stream {
                     break
                 }
             }
-            cur_match = UInt32(prev[Int64(cur_match & w_mask)])
-            chain_length--
+            unsafe {
+                cur_match = UInt32(prevChain.read(Int64(cur_match & w_mask)))
+            }
+            chain_length -= 1
         } while (cur_match > limit && chain_length != 0)
         if (best_len > lookahead) {
             return lookahead
@@ -1564,19 +1855,21 @@ public class Deflate <: Stream {
 
     @Frozen
     private func initBlock(): Unit {
-        for (i in 0..Int64(L_CODES)) {
-            dyn_ltree[i][freq_code] = 0
+        // Zero the whole dynamic trees (freq and code halves) with memset
+        // instead of the previous strided per-element loops. No code/length
+        // slot is read between initBlock and its rebuild by
+        // buildTree/genBitLength/genCodes inside the next flushBlock, so the
+        // extra zeros are unobservable; the byte stream is unchanged.
+        unsafe {
+            memset(CPointer<UInt8>(dyn_ltree), 0, UIntNative(2 * HEAP_SIZE) * 2)
+            memset(CPointer<UInt8>(dyn_dtree), 0, UIntNative(2 * (2 * D_CODES + 1)) * 2)
+            memset(CPointer<UInt8>(bl_tree), 0, UIntNative(2 * (2 * BL_CODES + 1)) * 2)
+            dyn_ltree.write(2 * Int64(END_BLOCK), 1)
         }
-        for (i in 0..Int64(D_CODES)) {
-            dyn_dtree[i][freq_code] = 0
-        }
-        for (i in 0..Int64(BL_CODES)) {
-            bl_tree[i][freq_code] = 0
-        }
-        dyn_ltree[END_BLOCK][freq_code] = 1
         opt_len = 0
         static_len = 0
         sym_next = lit_bufsize
+        sym_flush_point = sym_end + lit_bufsize
     }
 
     @Frozen
@@ -1595,11 +1888,7 @@ public class Deflate <: Stream {
 
     @Frozen
     private func bitsFlush(): Unit {
-        if (bits_valid == 16) {
-            putShort(bits_buf)
-            bits_buf = 0
-            bits_valid = 0
-        } else if (bits_valid >= 8) {
+        while (bits_valid >= 8) {
             putByte(UInt8(bits_buf & 0xFF))
             bits_buf >>= 8
             bits_valid -= 8
@@ -1608,13 +1897,12 @@ public class Deflate <: Stream {
 
     @Frozen
     private func bitsFlushAlign(): Unit {
-        if (bits_valid > 8) {
-            putShort(bits_buf)
-        } else if (bits_valid > 0) {
+        // Zero-pad the pending bits to a byte boundary and flush everything.
+        while (bits_valid > 0) {
             putByte(UInt8(bits_buf & 0xFF))
+            bits_buf >>= 8
+            bits_valid = if (bits_valid >= 8) { bits_valid - 8 } else { 0 }
         }
-        bits_buf = 0
-        bits_valid = 0
     }
 
     @Frozen
@@ -1644,7 +1932,7 @@ public class Deflate <: Stream {
             storedBlock(UInt32(start), UInt32(stored_lenb), last)
         } else if (strategy == Z_FIXED || static_lenb == opt_lenb) {
             sendBits((STATIC_TREES << 1) + last_val, 3)
-            compressBlock(static_ltree, static_dtree)
+            compressBlock(static_ltree_raw, static_dtree_raw)
         } else {
             sendBits((DYN_TREES << 1) + last_val, 3)
             sendAllTrees(l_desc.max_code + 1, d_desc.max_code + 1, max_bindex + 1)
@@ -1659,264 +1947,313 @@ public class Deflate <: Stream {
     @Frozen
     private func flushEmptyStaticBlock(): Unit {
         sendBits(STATIC_TREES << 1, 3)
-        sendBits(UInt32(static_ltree[END_BLOCK][freq_code]), UInt32(static_ltree[END_BLOCK][dad_len]))
+        unsafe {
+            sendBits(UInt32(static_ltree_raw.read(2 * Int64(END_BLOCK))), UInt32(static_ltree_raw.read(2 * Int64(END_BLOCK) + 1)))
+        }
         bitsFlush()
     }
 
     @Frozen
     private func detectDataType(): Int32 {
-        var black_mask: UInt32 = 0xF3FFC07F
-        for (i in 0..=31) {
-            if ((black_mask & 1) != 0 && dyn_ltree[i][freq_code] != 0) {
-                return Z_BINARY
+        unsafe {
+            var black_mask: UInt32 = 0xF3FFC07F
+            for (i in 0..=31) {
+                if ((black_mask & 1) != 0 && dyn_ltree.read(2 * i) != 0) {
+                    return Z_BINARY
+                }
             }
-        }
-        if (dyn_ltree[9][freq_code] != 0 || dyn_ltree[10][freq_code] != 0 || dyn_ltree[13][freq_code] != 0) {
-            return Z_TEXT
-        }
-        for (i in 32..Int64(LITERALS)) {
-            if (dyn_ltree[i][freq_code] != 0) {
+            if (dyn_ltree.read(2 * 9) != 0 || dyn_ltree.read(2 * 10) != 0 || dyn_ltree.read(2 * 13) != 0) {
                 return Z_TEXT
             }
+            for (i in 32..Int64(LITERALS)) {
+                if (dyn_ltree.read(2 * i) != 0) {
+                    return Z_TEXT
+                }
+            }
+            return Z_BINARY
         }
-        return Z_BINARY
     }
 
     @Frozen
-    private func downHeap(tree: Array<CTData>, pos: Int64): Unit {
-        var k: Int64 = pos
-        var v: Int64 = Int64(heap[k])
-        var j: Int64 = Int64(k << 1)
-        var n: Int64
-        var m: Int64
-        while (j <= Int64(heap_len)) {
-            n = Int64(heap[j + 1])
-            m = Int64(heap[j])
-            if (j < Int64(heap_len) && (tree[n][freq_code] < tree[m][freq_code] ||
-               (tree[n][freq_code] == tree[m][freq_code] && depth[n] <= depth[m]))) {
-                j++
+    private func downHeap(tree: CPointer<UInt16>, pos: Int64): Unit {
+        // Hot: this ran on managed arrays where every element access carried
+        // a bounds check and a GC barrier, and the two-step child selection
+        // re-read the same slots several times. The raw buffer drops the
+        // checks; each node's freq/depth is now loaded exactly once per
+        // comparison. The child selection and break predicates are
+        // condition-for-condition identical to the previous version, so the
+        // heap and the produced tree stay bit-for-bit the same.
+        unsafe {
+            let hp = heap
+            let dp = depth
+            var k: Int64 = pos
+            let v: Int64 = Int64(hp.read(k))
+            let heapLen: Int64 = Int64(heap_len)
+            var j: Int64 = k << 1
+            // v never moves during the sift, so its freq/depth are loop
+            // invariants and are loaded once instead of per iteration.
+            let vFreq: UInt16 = tree.read(2 * v)
+            let vDepth: UInt8 = dp.read(v)
+            while (j <= heapLen) {
+                let c1: Int64 = Int64(hp.read(j))
+                var child: Int64 = c1
+                var freq: UInt16 = tree.read(2 * c1)
+                var childDepth: UInt8 = dp.read(c1)
+                // Slot the sift continues from: the left child's slot by
+                // default, the right one when the right child wins the
+                // selection (mirrors the original's j++ before k = j).
+                var chosen: Int64 = j
+                if (j < heapLen) {
+                    let c2: Int64 = Int64(hp.read(j + 1))
+                    let f2: UInt16 = tree.read(2 * c2)
+                    let d2: UInt8 = dp.read(c2)
+                    if (f2 < freq || (f2 == freq && d2 <= childDepth)) {
+                        child = c2
+                        freq = f2
+                        childDepth = d2
+                        chosen = j + 1
+                    }
+                }
+                if (vFreq < freq || (vFreq == freq && vDepth <= childDepth)) {
+                    break
+                }
+                hp.write(k, UInt32(child))
+                k = chosen
+                j = chosen << 1
             }
-            n = v
-            m = Int64(heap[j])
-            if (tree[n][freq_code] < tree[m][freq_code] ||
-               (tree[n][freq_code] == tree[m][freq_code] && depth[n] <= depth[m])) {
-                break
-            }
-            heap[k] = heap[j]
-            k = j
-            j <<= 1
+            hp.write(k, UInt32(v))
         }
-        heap[k] = UInt32(v)
     }
 
     @Frozen
     private func genBitLength(desc: TreeDescription): Unit {
-        var tree: Array<CTData> = desc.dyn_tree
-        var max_code: Int64 = Int64(desc.max_code)
-        var stree: Array<CTData> = desc.static_desc.static_tree
-        var extra: Array<UInt8> = desc.static_desc.extra_bits
-        var base: Int64 = Int64(desc.static_desc.extra_base)
-        var max_length: Int64 = Int64(desc.static_desc.max_length)
-        for (i in 0..=Int64(MAX_BITS)) {
-            bl_count[i] = 0
-        }
-        tree[Int64(heap[heap_max])][dad_len] = 0
-        var n: Int64
-        var m: Int64
-        var bits: Int64
-        var xbits: UInt32
-        var overflow: Int32 = 0
-        var freq: UInt16
-        var start: Int64 = heap_max + 1
-        for (i in start..Int64(HEAP_SIZE)) {
-            n = Int64(heap[i])
-            bits = Int64(tree[Int64(tree[n][dad_len])][dad_len] + 1)
-            if (bits > max_length) {
-                bits = max_length
-                overflow++
+        unsafe {
+            let tree = desc.dyn_tree
+            let max_code: Int64 = Int64(desc.max_code)
+            let stree = desc.static_desc.static_tree
+            let extra = desc.static_desc.extra_bits
+            let base: Int64 = Int64(desc.static_desc.extra_base)
+            let max_length: Int64 = Int64(desc.static_desc.max_length)
+            let hp = heap
+            let bc = bl_count
+            for (i in 0..=Int64(MAX_BITS)) {
+                bc.write(i, 0)
             }
-            tree[n][dad_len] = UInt16(bits)
+            tree.write(2 * Int64(hp.read(heap_max)) + 1, 0)
+            var n: Int64
+            var m: Int64
+            var bits: Int64
+            var xbits: UInt32
+            var overflow: Int32 = 0
+            var freq: UInt16
+            var start: Int64 = heap_max + 1
+            for (i in start..Int64(HEAP_SIZE)) {
+                n = Int64(hp.read(i))
+                bits = Int64(tree.read(2 * Int64(tree.read(2 * n + 1)) + 1)) + 1
+                if (bits > max_length) {
+                    bits = max_length
+                    overflow++
+                }
+                tree.write(2 * n + 1, UInt16(bits))
 
-            if (n > max_code) {
-                continue
-            }
-            bl_count[bits]++
-            xbits = 0
-            if (n >= base) {
-                xbits = UInt32(extra[n - base])
-            }
-            freq = tree[n][freq_code]
-            opt_len += Int64(freq) * (Int64(bits) + Int64(xbits))
-            if (stree.size > 0) {
-                static_len += Int64(freq) * (Int64(stree[n][dad_len]) + Int64(xbits))
-            }
-        }
-        if (overflow == 0) {
-            return
-        }
-        do {
-            bits = max_length - 1
-            while (bl_count[bits] == 0) {
-                bits--
-            }
-            bl_count[bits]--
-            bl_count[bits + 1] = bl_count[bits + 1] + 2
-            bl_count[max_length]--
-            overflow -= 2
-        } while (overflow > 0)
-        var h: Int64 = Int64(HEAP_SIZE)
-        bits = max_length
-        while (bits != 0) {
-            n = Int64(bl_count[bits])
-            while (n != 0) {
-                h--
-                m = Int64(heap[h])
-                if (m > max_code) {
+                if (n > max_code) {
                     continue
                 }
-                if (tree[m][dad_len] != UInt16(bits)) {
-                    if (UInt32(bits) >= UInt32(tree[m][dad_len])) {
-                        opt_len += (Int64(bits) - Int64(tree[m][dad_len])) * Int64(tree[m][freq_code])
-                    } else {
-                        opt_len += (Int64(tree[m][dad_len]) - Int64(bits)) * Int64(tree[m][freq_code])
-                    }
-                    tree[m][dad_len] = UInt16(bits)
+                bc.write(bits, bc.read(bits) + 1)
+                xbits = 0
+                if (n >= base) {
+                    xbits = UInt32(extra.read(n - base))
                 }
-                n--
+                freq = tree.read(2 * n)
+                opt_len += Int64(freq) * (bits + Int64(xbits))
+                if (!stree.isNull()) {
+                    static_len += Int64(freq) * (Int64(stree.read(2 * n + 1)) + Int64(xbits))
+                }
             }
-            bits--
+            if (overflow == 0) {
+                return
+            }
+            do {
+                bits = max_length - 1
+                while (bc.read(bits) == 0) {
+                    bits--
+                }
+                bc.write(bits, bc.read(bits) - 1)
+                bc.write(bits + 1, bc.read(bits + 1) + 2)
+                bc.write(max_length, bc.read(max_length) - 1)
+                overflow -= 2
+            } while (overflow > 0)
+            var h: Int64 = Int64(HEAP_SIZE)
+            bits = max_length
+            while (bits != 0) {
+                n = Int64(bc.read(bits))
+                while (n != 0) {
+                    h--
+                    m = Int64(hp.read(h))
+                    if (m > max_code) {
+                        continue
+                    }
+                    if (tree.read(2 * m + 1) != UInt16(bits)) {
+                        if (UInt32(bits) >= UInt32(tree.read(2 * m + 1))) {
+                            opt_len += (bits - Int64(tree.read(2 * m + 1))) * Int64(tree.read(2 * m))
+                        } else {
+                            opt_len += (Int64(tree.read(2 * m + 1)) - bits) * Int64(tree.read(2 * m))
+                        }
+                        tree.write(2 * m + 1, UInt16(bits))
+                    }
+                    n--
+                }
+                bits--
+            }
         }
     }
 
     @Frozen
-    private func genCodes(tree: Array<CTData>, max_code: UInt32, bl_count: Array<UInt16>): Unit {
-        var code: UInt32 = 0
-        var max_bits: Int64 = Int64(MAX_BITS)
-        var next_code: Array<UInt16> = Array<UInt16>(max_bits + 1, { i => 0 })
-        for (i in 1..=max_bits) {
-            code = (code + UInt32(bl_count[i - 1])) << 1
-            next_code[i] = UInt16(code)
-        }
-        var len: UInt16
-        for (i in 0..=Int64(max_code)) {
-            len = tree[i][dad_len]
-            if (len == 0) {
-                continue
+    private func genCodes(tree: CPointer<UInt16>, max_code: UInt32, bl_count: CPointer<UInt16>): Unit {
+        unsafe {
+            var code: UInt32 = 0
+            let max_bits: Int64 = Int64(MAX_BITS)
+            // next_code_buf is a stream-lifetime scratch buffer (see
+            // allocRawTrees) instead of a per-call Array allocation. All
+            // entries 1..=max_bits are written here before being read, and
+            // bl_count[0] is always zero when this runs, so the produced
+            // codes are identical to the previous fresh-allocation version.
+            let next_code = next_code_buf
+            for (i in 1..=max_bits) {
+                code = (code + UInt32(bl_count.read(i - 1))) << 1
+                next_code.write(i, UInt16(code))
             }
-            tree[i][freq_code] = UInt16(bitsReverse(UInt32(next_code[Int64(len)]), Int32(len)))
-            next_code[Int64(len)] = next_code[Int64(len)] + 1
+            var len: UInt16
+            for (i in 0..=Int64(max_code)) {
+                len = tree.read(2 * i + 1)
+                if (len == 0) {
+                    continue
+                }
+                let nc: UInt16 = next_code.read(Int64(len))
+                tree.write(2 * i, UInt16(bitsReverse(UInt32(nc), Int32(len))))
+                next_code.write(Int64(len), nc + 1)
+            }
         }
     }
 
     @Frozen
     private func buildTree(desc: TreeDescription): Unit {
-        var tree: Array<CTData> = desc.dyn_tree
-        var stree: Array<CTData> = desc.static_desc.static_tree
-        var element: Int64 = Int64(desc.static_desc.max_element)
-        var max_code: Int32 = -1
-        var node: Int64
-        heap_len = 0
-        heap_max = Int64(HEAP_SIZE)
-        for (i in 0..element) {
-            if (tree[i][freq_code] != 0) {
+        unsafe {
+            let tree = desc.dyn_tree
+            let stree = desc.static_desc.static_tree
+            let hp = heap
+            let dp = depth
+            let element: Int64 = Int64(desc.static_desc.max_element)
+            var max_code: Int32 = -1
+            var node: Int64
+            heap_len = 0
+            heap_max = Int64(HEAP_SIZE)
+            for (i in 0..element) {
+                if (tree.read(2 * i) != 0) {
+                    heap_len++
+                    hp.write(Int64(heap_len), UInt32(i))
+                    max_code = Int32(i)
+                    dp.write(i, 0)
+                } else {
+                    tree.write(2 * i + 1, 0)
+                }
+            }
+            while (heap_len < 2) {
                 heap_len++
-                heap[Int64(heap_len)] = UInt32(i)
-                max_code = Int32(i)
-                depth[i] = 0
-            } else {
-                tree[i][dad_len] = 0
+                if (max_code < 2) {
+                    max_code++
+                    hp.write(Int64(heap_len), UInt32(max_code))
+                    node = Int64(max_code)
+                } else {
+                    hp.write(Int64(heap_len), 0)
+                    node = 0
+                }
+                tree.write(2 * node, 1)
+                dp.write(node, 0)
+                opt_len--
+                if (!stree.isNull()) {
+                    static_len -= Int64(stree.read(2 * node + 1))
+                }
             }
-        }
-        while (heap_len < 2) {
-            heap_len++
-            if (max_code < 2) {
-                max_code++
-                heap[Int64(heap_len)] = UInt32(max_code)
-                node = Int64(max_code)
-            } else {
-                heap[Int64(heap_len)] = 0
-                node = 0
+            desc.max_code = UInt32(max_code)
+            for (i in Int64(heap_len/2)..=1:-1) {
+                downHeap(tree, i)
             }
-            tree[node][freq_code] = 1
-            depth[node] = 0
-            opt_len--
-            if (stree.size > 0) {
-                static_len -= Int64(stree[node][dad_len])
-            }
-        }
-        desc.max_code = UInt32(max_code)
-        for (i in Int64(heap_len/2)..=1:-1) {
-            downHeap(tree, i)
-        }
-        node = element
-        var top1: Int64
-        var top2: Int64
-        do {
-            top1 = Int64(heap[SMALLEST])
-            heap[SMALLEST] = heap[Int64(heap_len)]
-            heap_len--
-            downHeap(tree, SMALLEST)
-            top2 = Int64(heap[SMALLEST])
+            node = element
+            var top1: Int64
+            var top2: Int64
+            do {
+                top1 = Int64(hp.read(SMALLEST))
+                hp.write(SMALLEST, hp.read(Int64(heap_len)))
+                heap_len--
+                downHeap(tree, SMALLEST)
+                top2 = Int64(hp.read(SMALLEST))
+                heap_max--
+                hp.write(heap_max, UInt32(top1))
+                heap_max--
+                hp.write(heap_max, UInt32(top2))
+                tree.write(2 * node, tree.read(2 * top1) + tree.read(2 * top2))
+                let d1: UInt8 = dp.read(top1)
+                let d2: UInt8 = dp.read(top2)
+                dp.write(node, UInt8(if (d1 >= d2) { d1 + 1 } else { d2 + 1 }))
+                tree.write(2 * top1 + 1, UInt16(node))
+                tree.write(2 * top2 + 1, UInt16(node))
+                hp.write(SMALLEST, UInt32(node))
+                node++
+                downHeap(tree, SMALLEST)
+            } while (heap_len >= 2)
             heap_max--
-            heap[heap_max] = UInt32(top1)
-            heap_max--
-            heap[heap_max] = UInt32(top2)
-            tree[node][freq_code] = tree[top1][freq_code] + tree[top2][freq_code]
-            depth[node] = UInt8(if (depth[top1] >= depth[top2]) { depth[top1] + 1 } else { depth[top2] + 1 })
-            tree[top1][dad_len] = UInt16(node)
-            tree[top2][dad_len] = UInt16(node)
-            heap[SMALLEST] = UInt32(node)
-            node++
-            downHeap(tree, SMALLEST)
-        } while (heap_len >= 2)
-        heap_max--
-        heap[heap_max] = heap[SMALLEST]
-        genBitLength(desc)
-        genCodes(tree, UInt32(max_code), bl_count)
+            hp.write(heap_max, hp.read(SMALLEST))
+            genBitLength(desc)
+            genCodes(tree, UInt32(max_code), bl_count)
+        }
     }
 
     @Frozen
-    private func scanTree(tree: Array<CTData>, max_code: UInt32): Unit {
-        var prevlen: Int32 = -1
-        var curlen: Int32
-        var nextlen: Int32 = Int32(tree[0][dad_len])
-        var count: Int32 = 0
-        var max_count: Int32 = 7
-        var min_count: Int32 = 4
-        if (nextlen == 0) {
-            max_count = 138
-            min_count = 3
-        }
-        tree[Int64(max_code) + 1][dad_len] = UInt16(0xFFFF)
-        for (n in 0..=Int64(max_code)) {
-            curlen = nextlen
-            nextlen = Int32(tree[n + 1][dad_len])
-            count++
-            if (count < max_count && curlen == nextlen) {
-                continue
-            } else if (count < min_count) {
-                bl_tree[Int64(curlen)][freq_code] += UInt16(count)
-            } else if (curlen != 0) {
-                if (curlen != prevlen) {
-                    bl_tree[Int64(curlen)][freq_code]++
-                }
-                bl_tree[REP_3_6][freq_code]++
-            } else if (count <= 10) {
-                bl_tree[REPZ_3_10][freq_code]++
-            } else {
-                bl_tree[REPZ_11_138][freq_code]++
-            }
-            count = 0
-            prevlen = curlen
+    private func scanTree(tree: CPointer<UInt16>, max_code: UInt32): Unit {
+        unsafe {
+            let bt = bl_tree
+            var prevlen: Int32 = -1
+            var curlen: Int32
+            var nextlen: Int32 = Int32(tree.read(1))
+            var count: Int32 = 0
+            var max_count: Int32 = 7
+            var min_count: Int32 = 4
             if (nextlen == 0) {
                 max_count = 138
                 min_count = 3
-            } else if (curlen == nextlen) {
-                max_count = 6
-                min_count = 3
-            } else {
-                max_count = 7
-                min_count = 4
+            }
+            tree.write(2 * (Int64(max_code) + 1) + 1, UInt16(0xFFFF))
+            for (n in 0..=Int64(max_code)) {
+                curlen = nextlen
+                nextlen = Int32(tree.read(2 * (n + 1) + 1))
+                count++
+                if (count < max_count && curlen == nextlen) {
+                    continue
+                } else if (count < min_count) {
+                    bt.write(2 * Int64(curlen), bt.read(2 * Int64(curlen)) + UInt16(count))
+                } else if (curlen != 0) {
+                    if (curlen != prevlen) {
+                        bt.write(2 * Int64(curlen), bt.read(2 * Int64(curlen)) + 1)
+                    }
+                    bt.write(2 * REP_3_6, bt.read(2 * REP_3_6) + 1)
+                } else if (count <= 10) {
+                    bt.write(2 * REPZ_3_10, bt.read(2 * REPZ_3_10) + 1)
+                } else {
+                    bt.write(2 * REPZ_11_138, bt.read(2 * REPZ_11_138) + 1)
+                }
+                count = 0
+                prevlen = curlen
+                if (nextlen == 0) {
+                    max_count = 138
+                    min_count = 3
+                } else if (curlen == nextlen) {
+                    max_count = 6
+                    min_count = 3
+                } else {
+                    max_count = 7
+                    min_count = 4
+                }
             }
         }
     }
@@ -1927,11 +2264,14 @@ public class Deflate <: Stream {
         scanTree(dyn_dtree, d_desc.max_code)
         buildTree(bl_desc)
         var max_bindex: UInt32 = BL_CODES - 1
-        while (max_bindex >= 3) {
-            if (bl_tree[bl_order[Int64(max_bindex)]][dad_len] != 0) {
-                break
+        unsafe {
+            let bt = bl_tree
+            while (max_bindex >= 3) {
+                if (bt.read(2 * bl_order[Int64(max_bindex)] + 1) != 0) {
+                    break
+                }
+                max_bindex--
             }
-            max_bindex--
         }
         opt_len += Int64(3 * (max_bindex + 1) + 5 + 5 + 4)
         return max_bindex
@@ -1956,99 +2296,110 @@ public class Deflate <: Stream {
     }
 
     @Frozen
-    private func compressBlock(ltree: Array<CTData>, dtree: Array<CTData>): Unit {
-        var dist: UInt32
-        var sx: Int64 = lit_bufsize
-
-        var lc: Int64
-        var code: Int64
-        var extra: UInt32
-        var index: Int64
-        if (sym_next != lit_bufsize) {
-            do {
-                dist = UInt32(sym_buf[sx]) & 0xFF
-                sx++
-                dist += (UInt32(sym_buf[sx]) & 0xFF) << 8
-                sx++
-                lc = Int64(sym_buf[sx])
-                sx++
-                if (dist == 0) {
-                    sendBits(UInt32(ltree[lc][freq_code]), UInt32(ltree[lc][dad_len]))
-                } else {
-                    code = Int64(length_code[lc])
-                    index = code + Int64(LITERALS) + 1
-                    sendBits(UInt32(ltree[index][freq_code]), UInt32(ltree[index][dad_len]))
-                    extra = UInt32(extra_lbits[code])
-                    if (extra != 0) {
-                        lc -= Int64(base_length[code])
-                        sendBits(UInt32(lc), extra)
-                    }
-                    dist--
-                    if (dist < 256) {
-                        code = Int64(dist_code[Int64(dist)])
+    private func compressBlock(ltree: CPointer<UInt16>, dtree: CPointer<UInt16>): Unit {
+        unsafe {
+            var dist: UInt32
+            var sx: Int64 = lit_bufsize
+            // Raw symbol buffer and loop bounds hoisted to locals: sym_next
+            // and lit_bufsize are stable across this call.
+            let symBuf = sym_raw
+            let symEnd: Int64 = sym_next
+            let litSize: Int64 = lit_bufsize
+            let lCode = length_code_raw
+            let dCode = dist_code_raw
+            var lc: Int64
+            var code: Int64
+            var extra: UInt32
+            var index: Int64
+            if (symEnd != litSize) {
+                do {
+                    dist = UInt32(symBuf.read(sx)) & 0xFF
+                    sx++
+                    dist += (UInt32(symBuf.read(sx)) & 0xFF) << 8
+                    sx++
+                    lc = Int64(symBuf.read(sx))
+                    sx++
+                    if (dist == 0) {
+                        sendBits(UInt32(ltree.read(2 * lc)), UInt32(ltree.read(2 * lc + 1)))
                     } else {
-                        code = Int64(dist_code[256 + (Int64(dist) >> 7)])
+                        code = Int64(lCode.read(lc))
+                        index = code + Int64(LITERALS) + 1
+                        sendBits(UInt32(ltree.read(2 * index)), UInt32(ltree.read(2 * index + 1)))
+                        extra = UInt32(extra_lbits_raw.read(code))
+                        if (extra != 0) {
+                            lc -= Int64(base_length_raw.read(code))
+                            sendBits(UInt32(lc), extra)
+                        }
+                        dist--
+                        if (dist < 256) {
+                            code = Int64(dCode.read(Int64(dist)))
+                        } else {
+                            code = Int64(dCode.read(256 + (Int64(dist) >> 7)))
+                        }
+                        sendBits(UInt32(dtree.read(2 * code)), UInt32(dtree.read(2 * code + 1)))
+                        extra = UInt32(extra_dbits_raw.read(code))
+                        if (extra != 0) {
+                            dist -= base_dist_raw.read(code)
+                            sendBits(dist, extra)
+                        }
                     }
-                    sendBits(UInt32(dtree[code][freq_code]), UInt32(dtree[code][dad_len]))
-                    extra = UInt32(extra_dbits[code])
-                    if (extra != 0) {
-                        dist -= base_dist[code]
-                        sendBits(dist, extra)
-                    }
-                }
-            } while (sx < sym_next)
+                } while (sx < symEnd)
+            }
+            sendBits(UInt32(ltree.read(2 * Int64(END_BLOCK))), UInt32(ltree.read(2 * Int64(END_BLOCK) + 1)))
         }
-        sendBits(UInt32(ltree[END_BLOCK][freq_code]), UInt32(ltree[END_BLOCK][dad_len]))
     }
 
     @Frozen
-    private func sendTree(tree: Array<CTData>, max_code: UInt32): Unit {
-        var max_count: UInt32 = 7
-        var min_count: UInt32 = 4
-        var curlen: Int64
-        var nextlen: Int64 = Int64(tree[0][dad_len])
-        var count: UInt32 = 0
-        var prevlen: Int64 = -1
-        if (nextlen == 0) {
-            max_count = 138
-            min_count = 3
-        }
-        for (n in 0..=Int64(max_code)) {
-            curlen = nextlen
-            nextlen = Int64(tree[n + 1][dad_len])
-            count++
-            if (count < max_count && curlen == nextlen) {
-                continue
-            } else if (count < min_count) {
-                do {
-                    sendBits(UInt32(bl_tree[curlen][freq_code]), UInt32(bl_tree[curlen][dad_len]))
-                    count--
-                } while (count != 0)
-            } else if (curlen != 0) {
-                if (curlen != prevlen) {
-                    sendBits(UInt32(bl_tree[curlen][freq_code]), UInt32(bl_tree[curlen][dad_len]))
-                    count--
-                }
-                sendBits(UInt32(bl_tree[REP_3_6][freq_code]), UInt32(bl_tree[REP_3_6][dad_len]))
-                sendBits(count - 3, 2)
-            } else if (count <= 10) {
-                sendBits(UInt32(bl_tree[REPZ_3_10][freq_code]), UInt32(bl_tree[REPZ_3_10][dad_len]))
-                sendBits(count - 3, 3)
-            } else {
-                sendBits(UInt32(bl_tree[REPZ_11_138][freq_code]), UInt32(bl_tree[REPZ_11_138][dad_len]))
-                sendBits(count - 11, 7)
-            }
-            count = 0
-            prevlen = curlen
+    private func sendTree(tree: CPointer<UInt16>, max_code: UInt32): Unit {
+        unsafe {
+            let bt = bl_tree
+            var max_count: UInt32 = 7
+            var min_count: UInt32 = 4
+            var curlen: Int64
+            var nextlen: Int64 = Int64(tree.read(1))
+            var count: UInt32 = 0
+            var prevlen: Int64 = -1
             if (nextlen == 0) {
                 max_count = 138
                 min_count = 3
-            } else if (curlen == nextlen) {
-                max_count = 6
-                min_count = 3
-            } else {
-                max_count = 7
-                min_count = 4
+            }
+            for (n in 0..=Int64(max_code)) {
+                curlen = nextlen
+                nextlen = Int64(tree.read(2 * (n + 1) + 1))
+                count++
+                if (count < max_count && curlen == nextlen) {
+                    continue
+                } else if (count < min_count) {
+                    do {
+                        sendBits(UInt32(bt.read(2 * curlen)), UInt32(bt.read(2 * curlen + 1)))
+                        count--
+                    } while (count != 0)
+                } else if (curlen != 0) {
+                    if (curlen != prevlen) {
+                        sendBits(UInt32(bt.read(2 * curlen)), UInt32(bt.read(2 * curlen + 1)))
+                        count--
+                    }
+                    sendBits(UInt32(bt.read(2 * REP_3_6)), UInt32(bt.read(2 * REP_3_6 + 1)))
+                    sendBits(count - 3, 2)
+                } else if (count <= 10) {
+                    sendBits(UInt32(bt.read(2 * REPZ_3_10)), UInt32(bt.read(2 * REPZ_3_10 + 1)))
+                    sendBits(count - 3, 3)
+                } else {
+                    sendBits(UInt32(bt.read(2 * REPZ_11_138)), UInt32(bt.read(2 * REPZ_11_138 + 1)))
+                    sendBits(count - 11, 7)
+                }
+                count = 0
+                prevlen = curlen
+                if (nextlen == 0) {
+                    max_count = 138
+                    min_count = 3
+                } else if (curlen == nextlen) {
+                    max_count = 6
+                    min_count = 3
+                } else {
+                    max_count = 7
+                    min_count = 4
+                }
             }
         }
     }
@@ -2058,8 +2409,11 @@ public class Deflate <: Stream {
         sendBits(lcodes - 257, 5)
         sendBits(dcodes - 1, 5)
         sendBits(blcodes - 4, 4)
-        for (i in 0..Int64(blcodes)) {
-            sendBits(UInt32(bl_tree[bl_order[i]][dad_len]), 3)
+        unsafe {
+            let bt = bl_tree
+            for (i in 0..Int64(blcodes)) {
+                sendBits(UInt32(bt.read(2 * bl_order[i] + 1)), 3)
+            }
         }
         sendTree(dyn_ltree, lcodes - 1)
         sendTree(dyn_dtree, dcodes - 1)

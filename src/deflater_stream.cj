@@ -12,7 +12,7 @@ package zlib4cj
 import std.io.*
 
 sealed abstract class CompressOutputStream <: OutputStream & Resource {
-    let out : OutputStream
+    var out : OutputStream
     let deflater: Deflate
     var buf: Array<Byte>
     var closed: Bool
@@ -130,6 +130,11 @@ sealed abstract class CompressOutputStream <: OutputStream & Resource {
             return
         }
         this.finish()
+        // Mark closed before tearing down the deflate engine: a repeated
+        // close() (or finish()) after deflateEnd must not drive the
+        // compressor again — its raw tree buffers are released by
+        // deflateEnd, and touching them would be use-after-free.
+        this.closed = true
         if (this.aotuOutClose) {
             if (let Some(v) <- (this.out as Resource)) {
                 v.close()
@@ -189,13 +194,33 @@ sealed abstract class CompressOutputStream <: OutputStream & Resource {
     }
 
     @Frozen
-    public open func getDeflater(): Deflate {
+    public func getDeflater(): Deflate {
         return this.deflater
     }
 
     @Frozen
     public open func isClosed(): Bool{
         return this.closed
+    }
+
+    /**
+     * Prepare the Deflate stream for another independent entry that writes
+     * to `newOut`. Keeps the Deflate instance (window, hash table, trees and
+     * pending buffer) intact instead of re-allocating them: deflateReset()
+     * rewinds the LZ77 match-finder and bit-buffer state, so the next stream
+     * is bit-identical to a freshly initialized one.
+     *
+     * Callers must have finished any prior entry (finish()/close()) first.
+     */
+    @Frozen
+    public open func resetForEntry(newOut: OutputStream): Unit {
+        let err = this.deflater.deflateReset()
+        if (err != Z_OK) {
+            throw IOException("deflateReset failed: err=${err}")  // cjlint-ignore !G.ERR.02 description
+        }
+        this.out = newOut
+        this.closed = false
+        this.error = 0
     }
 }
 
